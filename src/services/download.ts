@@ -103,68 +103,60 @@ export class DownloadService {
     const localAudioUri = `${DOWNLOAD_DIR}${safeId}.mp3`;
     const localThumbnailUri = `${DOWNLOAD_DIR}${safeId}.jpg`;
 
-    // 1. Resolve list of audio stream candidates
-    const candidates = StreamingService.getAudioCandidates(videoId);
-    if (!candidates || candidates.length === 0) {
-      throw new Error('Unable to resolve audio streams for download');
+    // 1. Resolve audio stream URL
+    const streamInfo = await StreamingService.getAudioStream(
+      track.title,
+      track.artist,
+      track.videoId || track.id
+    );
+    if (!streamInfo?.url) {
+      throw new Error('Unable to resolve audio stream for download');
     }
 
     let downloadSuccess = false;
     let lastError: any = null;
 
-    // 2. Try candidate download mirrors until a valid audio file is retrieved
-    for (let i = 0; i < candidates.length; i++) {
-      const candidate = candidates[i];
+    try {
       try {
-        // Clean up any stale partial files before download attempt
-        try {
-          await FileSystem.deleteAsync(localAudioUri, { idempotent: true });
-        } catch {
-          // Ignore
-        }
+        await FileSystem.deleteAsync(localAudioUri, { idempotent: true });
+      } catch {
+        // Ignore
+      }
 
-        const downloadResumable = FileSystem.createDownloadResumable(
-          candidate.url,
-          localAudioUri,
-          {
-            headers: {
-              'User-Agent':
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-              Accept: '*/*',
-            },
+      const downloadResumable = FileSystem.createDownloadResumable(
+        streamInfo.url,
+        localAudioUri,
+        {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            Accept: '*/*',
           },
-          (downloadProgress) => {
-            if (onProgress && downloadProgress.totalBytesExpectedToWrite > 0) {
-              const ratio =
-                downloadProgress.totalBytesWritten /
-                downloadProgress.totalBytesExpectedToWrite;
-              onProgress(Math.min(1, Math.max(0, ratio)));
-            }
-          }
-        );
-
-        this.activeDownloads.set(track.id, downloadResumable);
-        const downloadResult = await downloadResumable.downloadAsync();
-        this.activeDownloads.delete(track.id);
-
-        if (downloadResult && (downloadResult.status === 200 || downloadResult.status === 206)) {
-          const fileInfo = await FileSystem.getInfoAsync(localAudioUri);
-          // Verify file exists and has legitimate audio size (> 20KB to avoid error pages)
-          if (fileInfo.exists && (fileInfo as any).size > 20000) {
-            downloadSuccess = true;
-            if (onProgress) onProgress(1);
-            break;
+        },
+        (downloadProgress) => {
+          if (onProgress && downloadProgress.totalBytesExpectedToWrite > 0) {
+            const ratio =
+              downloadProgress.totalBytesWritten /
+              downloadProgress.totalBytesExpectedToWrite;
+            onProgress(Math.min(1, Math.max(0, ratio)));
           }
         }
-      } catch (err: any) {
-        lastError = err;
-        this.activeDownloads.delete(track.id);
-        try {
-          await FileSystem.deleteAsync(localAudioUri, { idempotent: true });
-        } catch {
-          // Ignore
+      );
+
+      this.activeDownloads.set(track.id, downloadResumable);
+      const downloadResult = await downloadResumable.downloadAsync();
+      this.activeDownloads.delete(track.id);
+
+      if (downloadResult && (downloadResult.status === 200 || downloadResult.status === 206)) {
+        const fileInfo = await FileSystem.getInfoAsync(localAudioUri);
+        if (fileInfo.exists && (fileInfo as any).size > 20000) {
+          downloadSuccess = true;
+          if (onProgress) onProgress(1);
         }
       }
+    } catch (err: any) {
+      lastError = err;
+      this.activeDownloads.delete(track.id);
     }
 
     if (!downloadSuccess) {

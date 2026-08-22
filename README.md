@@ -4,7 +4,7 @@
 
 <img src="https://raw.githubusercontent.com/Shawaiz788/OpenTune/main/assets/images/OpenTune.png" alt="OpenTune Logo" width="180" style="border-radius: 24px; margin-bottom: 16px;" />
 
-**A sleek, privacy-friendly, open-source streaming and offline music player built with React Native and Expo.**
+**A sleek, privacy-friendly, open-source music streaming and offline player built with React Native and Expo.**
 
 [![Expo SDK](https://img.shields.io/badge/Expo-SDK%2054-000020.svg?style=flat&logo=expo)](https://expo.dev)
 [![React Native](https://img.shields.io/badge/React%20Native-0.81.5-61DAFB.svg?style=flat&logo=react)](https://reactnative.dev)
@@ -17,30 +17,32 @@
 
 ## 🌟 Overview
 
-**OpenTune** is a modern, full-featured music streaming and offline playback application designed to provide a premium, ad-free listening experience. Built from the ground up with **React Native (New Architecture)** and **Expo SDK 54**, it combines powerful catalog discovery, synced lyrics, custom playlists, and offline audio downloads in a modern Spotify-inspired glassmorphic UI.
+**OpenTune** is a modern, full-featured music streaming and offline playback application designed to provide a premium, ad-free listening experience. Built from the ground up with **React Native (New Architecture)** and **Expo SDK 54**, it combines powerful catalog discovery, synced lyrics, custom playlists, 320kbps high-fidelity audio streaming, and true offline downloads in a modern Spotify-inspired glassmorphic UI.
 
 ---
 
 ## ✨ Features
 
-### 🎧 Audio Playback & Engine
-- **Background Playback**: Continuous background audio playback configured via native `expo-audio` (`setAudioModeAsync`).
-- **Full Player & Mini Player**: Expandable full-screen player with animated album art, progress seekbar, and persistent floating mini-player across all tabs.
+### 🎧 Pure Native Audio Playback (`expo-audio`)
+- **100% Native Engine**: Powered entirely by native Android ExoPlayer and iOS AVPlayer through `expo-audio` with **zero WebViews**.
+- **True Background Playback**: Keeps playing seamlessly when you switch apps, return to the home screen, or lock your phone.
+- **Lock Screen & Notification Controller**: Full media notification controller on lock screen and notification shade with track metadata, artwork, play/pause, and seeking.
+- **Full Player & Mini Player**: Expandable full-screen player with album art, interactive seekbar, and persistent floating mini-player across all tabs.
 - **Queue Management**: Add to queue, remove tracks, clear queue, and toggle between **Shuffle**, **Repeat One**, and **Repeat All** modes.
-- **Auto-Radio / Continuous Discovery**: When your queue ends, OpenTune automatically fetches related radio tracks so the music never stops.
+- **Continuous Radio Discovery**: When your queue ends, OpenTune automatically fetches related radio tracks so the music never stops.
 - **Haptic Feedback**: Tactile micro-vibrations for play/pause, skips, and playlist modifications using `expo-haptics`.
+
+### 📥 100% Offline Music & Downloads
+- **Offline Song Downloads**: Save full-length audio tracks (`.mp3`/`.m4a`) and album artwork directly to your device storage.
+- **Zero Internet Requirement**: Downloaded tracks play directly from local storage (`file:///...`) without requiring an active internet connection.
+- **Dedicated Offline Library**: Filter, search, and manage your downloaded tracks under **Library > Downloaded**.
 
 ### 🎤 Synchronized Real-time Lyrics
 - **Synced Karaoke-style Lyrics**: Real-time line-by-line lyric highlighting synced to the playback timestamp.
-- **Automatic Fallback**: Automatic retrieval of plain-text lyrics when synchronized timestamps are unavailable.
-
-### 📥 Offline Music & Downloads
-- **Offline Song Downloads**: Download full-length audio tracks (`.mp3`/`.m4a`) and album artwork directly to your device storage.
-- **Resilient Multi-Mirror Resolution**: Proxied audio stream routing (`local=true`) across Invidious & Piped mirrors to eliminate Google Video 403 Forbidden IP locks.
-- **Offline Management**: Filter, search, and play your downloaded music directly from the **Library > Downloaded** tab without an internet connection.
+- **Automatic Fallback**: Seamless fallback to plain-text lyrics when synchronized timestamps are unavailable.
 
 ### 🔍 Music Catalog & Exploration
-- **Extensive Catalog**: Unlimited access to tracks, albums, artists, and playlists powered by YouTube Music API (`YTMusicService`).
+- **Extensive Catalog**: Unlimited access to millions of tracks, albums, artists, and playlists powered by YouTube Music API.
 - **Live Search & Autocomplete**: Real-time debounced query suggestions as you type.
 - **Categorized Search Filters**: Filter search results by **Songs**, **Artists**, **Albums**, and **Playlists**.
 - **Browse All Genres Grid**: Responsive 2-column genre grid featuring Pop, Hip-Hop, Rock, Indie, EDM, R&B, Lo-Fi, Bollywood, K-Pop, and more.
@@ -60,7 +62,7 @@
 | **Framework** | [React Native 0.81](https://reactnative.dev) + [Expo SDK 54](https://docs.expo.dev) |
 | **Routing** | [Expo Router v6](https://docs.expo.dev/router/introduction/) (File-based navigation) |
 | **Language** | [TypeScript 5.9](https://www.typescriptlang.org) |
-| **Audio Core** | [`expo-audio`](https://docs.expo.dev/versions/v54.0.0/sdk/audio/) + `react-native-youtube-iframe` |
+| **Audio Core** | [`expo-audio`](https://docs.expo.dev/versions/v54.0.0/sdk/audio/) (Native Android ExoPlayer / iOS AVPlayer) |
 | **Storage & File System** | [`expo-file-system`](https://docs.expo.dev/versions/latest/sdk/filesystem/) & `@react-native-async-storage/async-storage` |
 | **Icons & Styling** | [`lucide-react-native`](https://lucide.dev), [`expo-linear-gradient`](https://docs.expo.dev/versions/latest/sdk/linear-gradient/), [`expo-blur`](https://docs.expo.dev/versions/latest/sdk/blur/) |
 
@@ -83,24 +85,25 @@ spotify-app/
 ├── src/
 │   ├── components/
 │   │   ├── common/               # TrackRow, MediaCard, TrackOptionsSheet
-│   │   ├── home/                 # MediaSection, QuickPicksGrid
+│   │   ├── home/                 # MediaSection, QuickPicksGrid, GreetingHeader
 │   │   ├── player/               # FullPlayer, MiniPlayer, SyncedLyrics, QueueView
 │   │   └── search/               # GenreGrid (2-column responsive layout)
 │   ├── context/
-│   │   ├── AudioPlayerContext.tsx # Global audio playback & queue state
+│   │   ├── AudioPlayerContext.tsx # 100% Native expo-audio playback engine
 │   │   ├── DownloadContext.tsx   # Offline download state & tracking
 │   │   └── LibraryContext.tsx    # Liked songs, custom playlists, recent history
 │   ├── services/
 │   │   ├── ytmusic.ts            # YouTube Music API client & search parser
-│   │   ├── streaming.ts          # Multi-mirror audio stream resolver
+│   │   ├── streaming.ts          # High-fidelity 320kbps CDN stream resolver
 │   │   ├── download.ts           # Offline file downloader & cache manager
 │   │   ├── lyrics.ts             # Synced (LRC) & plain text lyrics service
 │   │   └── storage.ts            # Persistent local AsyncStorage service
 │   └── constants/
 │       ├── Colors.ts             # Theme tokens & palette
-│       └── Genres.ts             # Genre definitions & gradients
-├── app.json                      # Expo app configuration
-└── package.json                  # Dependencies & scripts
+│       └── Typography.ts         # Typography styles
+├── assets/images/                # App icon, splash screen, and OpenTune logo
+├── package.json
+└── README.md
 ```
 
 ---
@@ -108,53 +111,43 @@ spotify-app/
 ## 🚀 Getting Started
 
 ### Prerequisites
-- [Node.js](https://nodejs.org) (v18 or higher recommended)
-- [npm](https://www.npmjs.com) or [yarn](https://yarnpkg.com)
-- [Expo Go](https://expo.dev/go) app on your mobile device, or an Android/iOS emulator
+- [Node.js](https://nodejs.org/) (v18 or higher)
+- [npm](https://www.npmjs.com/) or [yarn](https://yarnpkg.com/)
+- [Expo CLI](https://docs.expo.dev/get-started/installation/)
+- [Android Studio](https://developer.android.com/studio) (for Android native builds)
 
 ### Installation
 
-1. **Clone the repository**:
+1. **Clone the repository:**
    ```bash
    git clone https://github.com/Shawaiz788/OpenTune.git
    cd OpenTune
    ```
 
-2. **Install dependencies**:
+2. **Install dependencies:**
    ```bash
    npm install
    ```
 
-3. **Start the development server**:
+3. **Start the development server:**
    ```bash
-   npx expo start
+   npx expo start -c
    ```
 
-4. **Run on a device or emulator**:
-   - Press **`a`** to run on an Android emulator or connected device.
-   - Press **`i`** to run on an iOS simulator.
-   - Scan the terminal QR code with the **Expo Go** app on your phone.
+4. **Run on Android device/emulator:**
+   ```bash
+   npx expo run:android
+   ```
 
----
-
-## 🤝 Contributing
-
-Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**!
-
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'feat: Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+5. **Build standalone release APK:**
+   ```bash
+   cd android; .\gradlew assembleRelease; cd ..
+   ```
+   Output APK will be located at:
+   `android/app/build/outputs/apk/release/app-release.apk`
 
 ---
 
 ## 📄 License
 
-Distributed under the **MIT License**. See `LICENSE` for more information.
-
----
-
-<div align="center">
-Made with ❤️ for music lovers everywhere.
-</div>
+This project is open source and available under the [MIT License](LICENSE).

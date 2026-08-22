@@ -1,6 +1,7 @@
 /**
  * Global Audio Playback Context & Engine
- * Supports seamless streaming, offline local playback, background audio, queue management, lyrics, and persistent state
+ * 100% Native expo-audio (ExoPlayer on Android / AVPlayer on iOS)
+ * Full background playback, lock screen controls, queue management, lyrics, and offline support
  */
 import * as Haptics from 'expo-haptics';
 import React, {
@@ -11,13 +12,12 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { StyleSheet, View } from 'react-native';
 import { setAudioModeAsync, createAudioPlayer, AudioPlayer } from 'expo-audio';
-import YoutubePlayer, { YoutubeIframeRef } from 'react-native-youtube-iframe';
 import { DiscoveryService } from '../services/discovery';
 import { DownloadService } from '../services/download';
 import { LyricsService } from '../services/lyrics';
 import { StorageService } from '../services/storage';
+import { StreamingService } from '../services/streaming';
 import { LyricsData, RepeatMode, Track } from '../types/music';
 
 interface AudioPlayerContextType {
@@ -51,9 +51,8 @@ interface AudioPlayerContextType {
 const AudioPlayerContext = createContext<AudioPlayerContextType | null>(null);
 
 export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Native audio player instance (for offline downloaded tracks and background lock screen session)
-  const nativePlayerRef = useRef<AudioPlayer | null>(null);
-  const ytRef = useRef<YoutubeIframeRef>(null);
+  // Native audio player reference (ExoPlayer on Android / AVPlayer on iOS)
+  const playerRef = useRef<AudioPlayer | null>(null);
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -81,6 +80,27 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   isPlayingRef.current = isPlaying;
   const positionMillisRef = useRef<number>(positionMillis);
   positionMillisRef.current = positionMillis;
+
+  // Initialize native audio session for background playback
+  useEffect(() => {
+    setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'doNotMix',
+      shouldRouteThroughEarpiece: false,
+    }).catch((err) => {
+      console.warn('Failed to set audio mode:', err);
+    });
+
+    return () => {
+      if (playerRef.current) {
+        try {
+          playerRef.current.clearLockScreenControls();
+          playerRef.current.remove();
+        } catch { /* ignore */ }
+      }
+    };
+  }, []);
 
   const fetchLyrics = useCallback(async (track: Track) => {
     setIsLoadingLyrics(true);
@@ -121,106 +141,6 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, []);
 
-  // Initialize native background audio session and create persistent expo-audio player
-  useEffect(() => {
-    setAudioModeAsync({
-      playsInSilentMode: true,
-      shouldPlayInBackground: true,
-      interruptionMode: 'doNotMix',
-      shouldRouteThroughEarpiece: false,
-    }).catch((err) => {
-      console.warn('Failed to set audio mode:', err);
-    });
-
-    try {
-      if (!nativePlayerRef.current) {
-        const player = createAudioPlayer(null, {
-          updateInterval: 500,
-        });
-        nativePlayerRef.current = player;
-
-        // Listen for playback updates from native ExoPlayer
-        player.addListener('playbackStatusUpdate', (status) => {
-          if (currentTrackRef.current?.localAudioUri) {
-            if (status.currentTime !== undefined && status.currentTime >= 0) {
-              setPositionMillis(Math.floor(status.currentTime * 1000));
-            }
-            if (status.duration !== undefined && status.duration > 0) {
-              setDurationMillis(Math.floor(status.duration * 1000));
-            }
-            setIsPlaying(status.playing);
-            setIsBuffering(status.isBuffering);
-
-            if (status.didJustFinish) {
-              if (repeatModeRef.current === 'one') {
-                player.seekTo(0);
-                player.play();
-              } else {
-                handleNextTrack();
-              }
-            }
-          }
-        });
-      }
-    } catch (e) {
-      console.warn('Failed to initialize native audio player:', e);
-    }
-
-    return () => {
-      if (nativePlayerRef.current) {
-        try {
-          nativePlayerRef.current.clearLockScreenControls();
-          nativePlayerRef.current.remove();
-        } catch { /* ignore */ }
-      }
-    };
-  }, [handleNextTrack]);
-
-  // Poll position/duration for online YouTube iframe player
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | null = null;
-    if (isPlaying && !currentTrack?.localAudioUri) {
-      interval = setInterval(async () => {
-        try {
-          if (ytRef.current) {
-            const cur = await ytRef.current.getCurrentTime();
-            const dur = await ytRef.current.getDuration();
-            if (cur !== undefined && cur >= 0) setPositionMillis(Math.floor(cur * 1000));
-            if (dur !== undefined && dur > 0) setDurationMillis(Math.floor(dur * 1000));
-          }
-        } catch { /* ignore */ }
-      }, 500);
-    }
-    return () => { if (interval) clearInterval(interval); };
-  }, [isPlaying, currentTrack?.localAudioUri]);
-
-  const onPlayerStateChange = useCallback(
-    async (state: string) => {
-      if (currentTrackRef.current?.localAudioUri) return;
-      if (state === 'playing') {
-        setIsPlaying(true);
-        setIsBuffering(false);
-      } else if (state === 'paused') {
-        setIsPlaying(false);
-        setIsBuffering(false);
-      } else if (state === 'buffering') {
-        setIsBuffering(true);
-      } else if (state === 'ended') {
-        setIsBuffering(false);
-        if (repeatModeRef.current === 'one') {
-          if (ytRef.current) { try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ } }
-        } else {
-          await handleNextTrack();
-        }
-      }
-    },
-    [handleNextTrack]
-  );
-
-  const onPlayerReady = useCallback(() => {
-    setIsBuffering(false);
-  }, []);
-
   const playTrack = useCallback(
     async (track: Track, newQueue?: Track[], startIndex?: number) => {
       try {
@@ -247,65 +167,97 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           setQueueIndex(updated.length - 1);
         }
 
-        // Check if track is downloaded locally on device
-        let localUri = track.localAudioUri;
-        if (!localUri) {
-          localUri = (await DownloadService.getLocalAudioUri(track.id)) || undefined;
+        // 1. Check if track is downloaded locally on device
+        let audioUri = track.localAudioUri;
+        if (!audioUri) {
+          audioUri = (await DownloadService.getLocalAudioUri(track.id)) || undefined;
         }
 
-        const resolvedTrack: Track = localUri ? { ...track, localAudioUri: localUri } : track;
+        // 2. If not downloaded, resolve direct 320kbps native audio stream URL
+        if (!audioUri) {
+          const streamInfo = await StreamingService.getAudioStream(
+            track.title,
+            track.artist,
+            track.videoId || track.id
+          );
+          if (streamInfo?.url) {
+            audioUri = streamInfo.url;
+          }
+        }
+
+        if (!audioUri) {
+          throw new Error('Unable to resolve audio stream for track');
+        }
+
+        const resolvedTrack: Track = {
+          ...track,
+          localAudioUri: audioUri.startsWith('file://') ? audioUri : undefined,
+        };
         setCurrentTrack(resolvedTrack);
 
         StorageService.addToRecentlyPlayed(resolvedTrack);
         fetchLyrics(resolvedTrack);
 
-        // If local offline file exists -> play natively via ExoPlayer (100% offline & background playback)
-        if (localUri && nativePlayerRef.current) {
-          nativePlayerRef.current.replace({ uri: localUri });
-          nativePlayerRef.current.play();
-          nativePlayerRef.current.setActiveForLockScreen(
-            true,
-            {
-              title: resolvedTrack.title || 'Track',
-              artist: resolvedTrack.artist || 'Artist',
-              albumTitle: resolvedTrack.album || 'OpenTune',
-              artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
-            },
-            {
-              showSeekBackward: true,
-              showSeekForward: true,
-            }
-          );
-        } else if (nativePlayerRef.current) {
-          // Sync lock screen metadata for online playback as well
-          nativePlayerRef.current.setActiveForLockScreen(
-            true,
-            {
-              title: resolvedTrack.title || 'Track',
-              artist: resolvedTrack.artist || 'Artist',
-              albumTitle: resolvedTrack.album || 'OpenTune',
-              artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
-            },
-            {
-              showSeekBackward: true,
-              showSeekForward: true,
-            }
-          );
+        // 3. Clean up previous player instance
+        if (playerRef.current) {
+          try {
+            playerRef.current.clearLockScreenControls();
+            playerRef.current.remove();
+          } catch { /* ignore */ }
         }
+
+        // 4. Create and start native expo-audio Player (100% Native Background Playback)
+        const player = createAudioPlayer({ uri: audioUri }, { updateInterval: 500 });
+        playerRef.current = player;
+
+        player.addListener('playbackStatusUpdate', (status) => {
+          if (status.currentTime !== undefined && status.currentTime >= 0) {
+            setPositionMillis(Math.floor(status.currentTime * 1000));
+          }
+          if (status.duration !== undefined && status.duration > 0) {
+            setDurationMillis(Math.floor(status.duration * 1000));
+          }
+          setIsPlaying(status.playing);
+          setIsBuffering(status.isBuffering);
+
+          if (status.didJustFinish) {
+            if (repeatModeRef.current === 'one') {
+              player.seekTo(0);
+              player.play();
+            } else {
+              handleNextTrack();
+            }
+          }
+        });
+
+        player.play();
+        player.setActiveForLockScreen(
+          true,
+          {
+            title: resolvedTrack.title || 'Track',
+            artist: resolvedTrack.artist || 'Artist',
+            albumTitle: resolvedTrack.album || 'OpenTune',
+            artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
+          },
+          {
+            showSeekBackward: true,
+            showSeekForward: true,
+          }
+        );
       } catch (err) {
         console.warn('Error playing track:', err);
         setIsBuffering(false);
         setIsPlaying(false);
       }
     },
-    [fetchLyrics]
+    [fetchLyrics, handleNextTrack]
   );
 
   const pause = useCallback(async () => {
     isPlayingRef.current = false;
     setIsPlaying(false);
-    if (currentTrackRef.current?.localAudioUri && nativePlayerRef.current) {
-      nativePlayerRef.current.pause();
+    if (playerRef.current) {
+      playerRef.current.pause();
     }
   }, []);
 
@@ -313,8 +265,8 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (!currentTrackRef.current) return;
     isPlayingRef.current = true;
     setIsPlaying(true);
-    if (currentTrackRef.current?.localAudioUri && nativePlayerRef.current) {
-      nativePlayerRef.current.play();
+    if (playerRef.current) {
+      playerRef.current.play();
     }
   }, []);
 
@@ -335,10 +287,8 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const seekTo = useCallback(async (posMillis: number) => {
     const seconds = Math.floor(posMillis / 1000);
     setPositionMillis(posMillis);
-    if (currentTrackRef.current?.localAudioUri && nativePlayerRef.current) {
-      await nativePlayerRef.current.seekTo(seconds);
-    } else if (ytRef.current) {
-      try { await ytRef.current.seekTo(seconds, true); } catch { /* ignore */ }
+    if (playerRef.current) {
+      await playerRef.current.seekTo(seconds);
     }
   }, []);
 
@@ -350,10 +300,8 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const playPrevious = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (positionMillisRef.current > 3000) {
-      if (currentTrackRef.current?.localAudioUri && nativePlayerRef.current) {
-        await nativePlayerRef.current.seekTo(0);
-      } else if (ytRef.current) {
-        try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ }
+      if (playerRef.current) {
+        await playerRef.current.seekTo(0);
       }
       setPositionMillis(0);
       return;
@@ -364,10 +312,8 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       setQueueIndex(idx - 1);
       await playTrack(q[idx - 1]);
     } else {
-      if (currentTrackRef.current?.localAudioUri && nativePlayerRef.current) {
-        await nativePlayerRef.current.seekTo(0);
-      } else if (ytRef.current) {
-        try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ }
+      if (playerRef.current) {
+        await playerRef.current.seekTo(0);
       }
       setPositionMillis(0);
     }
@@ -439,15 +385,14 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setDurationMillis(1);
     setLyrics(null);
     originalQueueRef.current = [];
-    if (nativePlayerRef.current) {
+    if (playerRef.current) {
       try {
-        nativePlayerRef.current.clearLockScreenControls();
-        nativePlayerRef.current.pause();
+        playerRef.current.clearLockScreenControls();
+        playerRef.current.pause();
+        playerRef.current.remove();
       } catch { /* ignore */ }
     }
   }, []);
-
-  const activeVideoId = currentTrack?.videoId || currentTrack?.id || '';
 
   return (
     <AudioPlayerContext.Provider
@@ -480,37 +425,6 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }}
     >
       {children}
-
-      {/* Online YouTube iframe player (only active when not playing a local downloaded file) */}
-      {!currentTrack?.localAudioUri && activeVideoId ? (
-        <View style={styles.hiddenPlayer} pointerEvents="none">
-          <YoutubePlayer
-            ref={ytRef}
-            height={1}
-            width={1}
-            play={isPlaying}
-            videoId={activeVideoId}
-            onReady={onPlayerReady}
-            onChangeState={onPlayerStateChange}
-            initialPlayerParams={{
-              controls: false,
-              modestbranding: true,
-              preventFullScreen: true,
-              showClosedCaptions: false,
-              playsinline: true,
-            }}
-            webViewProps={{
-              allowsInlineMediaPlayback: true,
-              mediaPlaybackRequiresUserAction: false,
-              androidLayerType: 'hardware',
-              javaScriptEnabled: true,
-              domStorageEnabled: true,
-              allowsBackgroundMediaPlayback: true,
-              automaticallyAdjustContentInsets: false,
-            }}
-          />
-        </View>
-      ) : null}
     </AudioPlayerContext.Provider>
   );
 };
@@ -522,15 +436,3 @@ export const useAudioPlayer = () => {
   }
   return context;
 };
-
-const styles = StyleSheet.create({
-  hiddenPlayer: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 1,
-    height: 1,
-    opacity: 0.001,
-    zIndex: -9999,
-  },
-});
