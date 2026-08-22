@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft, MoreVertical, Heart, Shuffle, ListMusic, Trash2 } from 'lucide-react-native';
 import Colors from '../../src/constants/Colors';
 import { PlayButton } from '../../src/components/common/PlayButton';
@@ -29,17 +30,33 @@ export default function PlaylistScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams();
   const { playTrack, currentTrack, isPlaying, togglePlayPause, toggleShuffle } = useAudioPlayer();
-  const { customPlaylists, deletePlaylist, removeTrackFromPlaylist } = useLibrary();
+  const { likedTracks, customPlaylists, deletePlaylist, removeTrackFromPlaylist } = useLibrary();
 
   const [playlist, setPlaylist] = useState<Playlist | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedTrackForOptions, setSelectedTrackForOptions] = useState<Track | null>(null);
 
+  const isLikedSongs = id === 'liked';
   const isCustom = typeof id === 'string' && id.startsWith('custom_');
 
   useEffect(() => {
     async function loadPlaylistData() {
       if (!id) return;
+
+      if (isLikedSongs) {
+        setPlaylist({
+          id: 'liked',
+          playlistId: 'liked',
+          title: 'Liked Songs',
+          description: 'Your collection of favorite tracks',
+          author: 'You',
+          trackCount: likedTracks.length,
+          tracks: likedTracks,
+        });
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
 
       if (isCustom) {
@@ -58,7 +75,7 @@ export default function PlaylistScreen() {
       }
     }
     loadPlaylistData();
-  }, [id, isCustom, customPlaylists]);
+  }, [id, isLikedSongs, isCustom, customPlaylists, likedTracks]);
 
   if (loading) {
     return (
@@ -136,7 +153,16 @@ export default function PlaylistScreen() {
         {/* Cover & Details */}
         <View style={styles.header}>
           <View style={styles.artworkContainer}>
-            {playlist.thumbnail ? (
+            {isLikedSongs ? (
+              <LinearGradient
+                colors={['#450af5', '#8e8ee5']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[styles.artwork, styles.likedGradient]}
+              >
+                <Heart size={64} color="#FFFFFF" fill="#FFFFFF" />
+              </LinearGradient>
+            ) : playlist.thumbnail ? (
               <Image source={{ uri: playlist.thumbnail }} style={styles.artwork} />
             ) : (
               <View style={[styles.artwork, styles.placeholder]}>
@@ -201,7 +227,11 @@ export default function PlaylistScreen() {
 
           {tracks.length === 0 && (
             <View style={styles.emptyTracks}>
-              <Text style={styles.emptyText}>No songs in this playlist yet</Text>
+              <Text style={styles.emptyText}>
+                {isLikedSongs
+                  ? 'No liked songs yet.\nTap the heart icon on any song to add it here.'
+                  : 'No songs in this playlist yet'}
+              </Text>
             </View>
           )}
         </View>
@@ -278,6 +308,10 @@ const styles = StyleSheet.create({
     height: ARTWORK_SIZE,
     borderRadius: 8,
     backgroundColor: Colors.cardHover,
+  },
+  likedGradient: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   placeholder: {
     alignItems: 'center',

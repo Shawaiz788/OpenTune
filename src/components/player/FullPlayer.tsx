@@ -27,10 +27,14 @@ import {
   RotateCcw,
   RotateCw,
   Music2,
+  ArrowDownToLine,
+  Check,
 } from 'lucide-react-native';
+import { ActivityIndicator } from 'react-native';
 import Colors from '../../constants/Colors';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { useLibrary } from '../../context/LibraryContext';
+import { useDownload } from '../../context/DownloadContext';
 import { SyncedLyrics } from './SyncedLyrics';
 import { QueueView } from './QueueView';
 import { TrackOptionsSheet } from '../common/TrackOptionsSheet';
@@ -57,6 +61,7 @@ export const FullPlayer: React.FC = () => {
   } = useAudioPlayer();
 
   const { isLiked, toggleLike } = useLibrary();
+  const { isDownloaded, isDownloading, downloadTrack, removeDownload } = useDownload();
 
   const [activeTab, setActiveTab] = useState<'player' | 'lyrics' | 'queue'>('player');
   const [isScrubbing, setIsScrubbing] = useState(false);
@@ -77,6 +82,16 @@ export const FullPlayer: React.FC = () => {
   }
 
   const liked = isLiked(currentTrack.id || currentTrack.videoId || '');
+  const downloaded = isDownloaded(currentTrack.id || currentTrack.videoId || '');
+  const downloading = isDownloading(currentTrack.id || currentTrack.videoId || '');
+
+  const handleToggleDownload = async () => {
+    if (downloaded) {
+      await removeDownload(currentTrack.id || currentTrack.videoId || '');
+    } else {
+      await downloadTrack(currentTrack);
+    }
+  };
 
   // Format milliseconds to mm:ss
   const formatTime = (millis: number) => {
@@ -220,17 +235,38 @@ export const FullPlayer: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity
-              onPress={() => toggleLike(currentTrack)}
-              style={styles.likeButton}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            >
-              <Heart
-                size={26}
-                color={liked ? Colors.heart : Colors.textSecondary}
-                fill={liked ? Colors.heart : 'transparent'}
-              />
-            </TouchableOpacity>
+            <View style={styles.actionButtonsContainer}>
+              {/* Download Button */}
+              <TouchableOpacity
+                onPress={handleToggleDownload}
+                style={styles.iconActionButton}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                disabled={downloading}
+              >
+                {downloading ? (
+                  <ActivityIndicator size="small" color={Colors.primary} />
+                ) : downloaded ? (
+                  <View style={styles.downloadedBadge}>
+                    <Check size={16} color="#000000" />
+                  </View>
+                ) : (
+                  <ArrowDownToLine size={24} color={Colors.textSecondary} />
+                )}
+              </TouchableOpacity>
+
+              {/* Like Button */}
+              <TouchableOpacity
+                onPress={() => toggleLike(currentTrack)}
+                style={styles.likeButton}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              >
+                <Heart
+                  size={26}
+                  color={liked ? Colors.heart : Colors.textSecondary}
+                  fill={liked ? Colors.heart : 'transparent'}
+                />
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* Progress Slider */}
@@ -475,6 +511,22 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontSize: 16,
     fontWeight: '500',
+  },
+  actionButtonsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  iconActionButton: {
+    padding: 6,
+  },
+  downloadedBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   likeButton: {
     padding: 6,

@@ -55,9 +55,9 @@ export const MediaSection: React.FC<MediaSectionProps> = ({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {items.map((item) => (
+        {items.map((item, idx) => (
           <MediaCard
-            key={item.id}
+            key={`${item.id || 'media'}_${idx}`}
             title={item.title}
             subtitle={item.subtitle}
             imageUrl={item.imageUrl}

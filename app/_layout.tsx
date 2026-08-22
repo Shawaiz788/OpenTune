@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
 import { AudioPlayerProvider } from '../src/context/AudioPlayerContext';
 import { LibraryProvider } from '../src/context/LibraryContext';
+import { DownloadProvider } from '../src/context/DownloadContext';
 import Colors from '../src/constants/Colors';
 
 const SpotifyTheme = {
@@ -28,7 +29,8 @@ export default function RootLayout() {
     <ThemeProvider value={SpotifyTheme}>
       <AudioPlayerProvider>
         <LibraryProvider>
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.background } }}>
+          <DownloadProvider>
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.background } }}>
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen
               name="modal/player"
@@ -56,6 +58,7 @@ export default function RootLayout() {
             />
           </Stack>
           <StatusBar style="light" backgroundColor="#121212" />
+          </DownloadProvider>
         </LibraryProvider>
       </AudioPlayerProvider>
     </ThemeProvider>

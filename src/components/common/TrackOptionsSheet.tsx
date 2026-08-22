@@ -18,11 +18,14 @@ import {
   X,
   Plus,
   Check,
+  ArrowDownToLine,
+  Trash2,
 } from 'lucide-react-native';
 import Colors from '../../constants/Colors';
 import { Track } from '../../types/music';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { useLibrary } from '../../context/LibraryContext';
+import { useDownload } from '../../context/DownloadContext';
 
 interface TrackOptionsSheetProps {
   track: Track | null;
@@ -38,6 +41,7 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
   const router = useRouter();
   const { addToQueue, playTrack } = useAudioPlayer();
   const { isLiked, toggleLike, customPlaylists, addTrackToPlaylist, createPlaylist } = useLibrary();
+  const { isDownloaded, isDownloading, downloadTrack, removeDownload, getDownloadProgress } = useDownload();
 
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
@@ -45,6 +49,9 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
   if (!track) return null;
 
   const liked = isLiked(track.id || track.videoId || '');
+  const downloaded = isDownloaded(track.id || track.videoId || '');
+  const downloading = isDownloading(track.id || track.videoId || '');
+  const downloadProgress = Math.round(getDownloadProgress(track.id || track.videoId || '') * 100);
 
   const handleGoToArtist = () => {
     onClose();
@@ -79,6 +86,14 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
     await addTrackToPlaylist(playlistId, track);
     setShowPlaylistPicker(false);
     onClose();
+  };
+
+  const handleToggleDownload = async () => {
+    if (downloaded) {
+      await removeDownload(track.id || track.videoId || '');
+    } else {
+      await downloadTrack(track);
+    }
   };
 
   return (
@@ -130,9 +145,9 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
             <ScrollView style={styles.playlistPickerContainer}>
               <Text style={styles.sectionTitle}>Add to playlist</Text>
 
-              {customPlaylists.map((pl) => (
+              {customPlaylists.map((pl, idx) => (
                 <TouchableOpacity
-                  key={pl.id}
+                  key={`${pl.id}_${idx}`}
                   style={styles.optionRow}
                   onPress={() => handleAddToPlaylist(pl.id)}
                 >
@@ -172,6 +187,28 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
                 <Text style={styles.optionText}>
                   {liked ? 'Remove from Liked Songs' : 'Like'}
                 </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.optionRow}
+                onPress={handleToggleDownload}
+                disabled={downloading}
+              >
+                {downloaded ? (
+                  <>
+                    <Trash2 size={22} color={Colors.error} />
+                    <Text style={[styles.optionText, { color: Colors.error }]}>
+                      Remove from Downloads
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <ArrowDownToLine size={22} color={downloading ? Colors.primary : Colors.text} />
+                    <Text style={[styles.optionText, downloading && { color: Colors.primary }]}>
+                      {downloading ? `Downloading... ${downloadProgress}%` : 'Download Song'}
+                    </Text>
+                  </>
+                )}
               </TouchableOpacity>
 
               <TouchableOpacity

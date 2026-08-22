@@ -12,6 +12,7 @@ import React, {
   useState,
 } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { setAudioModeAsync } from 'expo-audio';
 import YoutubePlayer, { YoutubeIframeRef } from 'react-native-youtube-iframe';
 import { DiscoveryService } from '../services/discovery';
 import { LyricsService } from '../services/lyrics';
@@ -78,6 +79,18 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   isPlayingRef.current = isPlaying;
   const positionMillisRef = useRef<number>(positionMillis);
   positionMillisRef.current = positionMillis;
+
+  // Initialize native background audio mode so playback stays active when app is minimized
+  useEffect(() => {
+    setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'doNotMix',
+      shouldRouteThroughEarpiece: false,
+    }).catch((err) => {
+      console.warn('Failed to set audio mode:', err);
+    });
+  }, []);
 
   // Poll position/duration every 500ms via YoutubeIframeRef
   useEffect(() => {
@@ -376,6 +389,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
               modestbranding: true,
               preventFullScreen: true,
               showClosedCaptions: false,
+              playsinline: true,
             }}
             webViewProps={{
               allowsInlineMediaPlayback: true,
@@ -383,6 +397,8 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
               androidLayerType: 'hardware',
               javaScriptEnabled: true,
               domStorageEnabled: true,
+              allowsBackgroundMediaPlayback: true,
+              automaticallyAdjustContentInsets: false,
             }}
           />
         </View>
@@ -402,11 +418,11 @@ export const useAudioPlayer = () => {
 const styles = StyleSheet.create({
   hiddenPlayer: {
     position: 'absolute',
-    top: -200,
-    left: -200,
+    bottom: 0,
+    right: 0,
     width: 1,
     height: 1,
-    opacity: 0.01,
+    opacity: 0.001,
     zIndex: -9999,
   },
 });

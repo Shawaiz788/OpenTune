@@ -10,27 +10,27 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { Plus, Heart, Search, ListMusic, User, Music2 } from 'lucide-react-native';
+import { Plus, Heart, Search, ListMusic, User, Music2, ArrowDownToLine, Download } from 'lucide-react-native';
 import Colors from '../../src/constants/Colors';
 import { useLibrary } from '../../src/context/LibraryContext';
 import { useAudioPlayer } from '../../src/context/AudioPlayerContext';
+import { useDownload } from '../../src/context/DownloadContext';
 import { CreatePlaylistModal } from '../../src/components/library/CreatePlaylistModal';
 import { TrackRow } from '../../src/components/common/TrackRow';
 
-type LibraryFilter = 'all' | 'playlists' | 'artists' | 'recent';
+type LibraryFilter = 'all' | 'playlists' | 'downloads' | 'recent';
 
 export default function LibraryScreen() {
   const router = useRouter();
   const { likedTracks, customPlaylists, recentlyPlayed } = useLibrary();
+  const { downloadedTracks } = useDownload();
   const { playTrack } = useAudioPlayer();
 
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
 
-  const handlePlayLikedSongs = () => {
-    if (likedTracks.length > 0) {
-      playTrack(likedTracks[0], likedTracks, 0);
-    }
+  const handleOpenLikedSongs = () => {
+    router.push('/playlist/liked' as any);
   };
 
   return (
@@ -81,6 +81,20 @@ export default function LibraryScreen() {
         </TouchableOpacity>
 
         <TouchableOpacity
+          style={[styles.pill, filter === 'downloads' && styles.activePill]}
+          onPress={() => setFilter('downloads')}
+        >
+          <Text
+            style={[
+              styles.pillText,
+              filter === 'downloads' && styles.activePillText,
+            ]}
+          >
+            Downloaded ({downloadedTracks.length})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
           style={[styles.pill, filter === 'recent' && styles.activePill]}
           onPress={() => setFilter('recent')}
         >
@@ -105,7 +119,7 @@ export default function LibraryScreen() {
         {(filter === 'all' || filter === 'playlists') && (
           <TouchableOpacity
             style={styles.likedSongsCard}
-            onPress={handlePlayLikedSongs}
+            onPress={handleOpenLikedSongs}
             activeOpacity={0.8}
           >
             <LinearGradient
@@ -128,9 +142,9 @@ export default function LibraryScreen() {
 
         {/* Custom Playlists */}
         {(filter === 'all' || filter === 'playlists') &&
-          customPlaylists.map((pl) => (
+          customPlaylists.map((pl, idx) => (
             <TouchableOpacity
-              key={pl.id}
+              key={`${pl.id}_${idx}`}
               style={styles.playlistRow}
               onPress={() => router.push(`/playlist/${pl.id}` as any)}
               activeOpacity={0.7}
@@ -154,6 +168,30 @@ export default function LibraryScreen() {
             </TouchableOpacity>
           ))}
 
+        {/* Downloaded Section */}
+        {filter === 'downloads' && (
+          <View style={styles.downloadedSection}>
+            <Text style={styles.recentSectionTitle}>Downloaded Music</Text>
+            {downloadedTracks.map((track, idx) => (
+              <TrackRow
+                key={`download_${track.id}_${idx}`}
+                track={track}
+                index={idx}
+                playlistContext={downloadedTracks}
+              />
+            ))}
+            {downloadedTracks.length === 0 && (
+              <View style={styles.emptyDownloadsContainer}>
+                <ArrowDownToLine size={48} color={Colors.textSecondary} style={{ marginBottom: 12 }} />
+                <Text style={styles.emptyTitle}>No downloaded music</Text>
+                <Text style={styles.emptySubtitle}>
+                  Tap the three dots (•••) on any song or use the download button to listen offline.
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+
         {/* Recently Played History */}
         {(filter === 'all' || filter === 'recent') && recentlyPlayed.length > 0 && (
           <View style={styles.recentSection}>
@@ -171,7 +209,8 @@ export default function LibraryScreen() {
 
         {likedTracks.length === 0 &&
           customPlaylists.length === 0 &&
-          recentlyPlayed.length === 0 && (
+          recentlyPlayed.length === 0 &&
+          downloadedTracks.length === 0 && (
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyTitle}>Your Library is empty</Text>
               <Text style={styles.emptySubtitle}>
@@ -338,6 +377,14 @@ const styles = StyleSheet.create({
   emptyContainer: {
     paddingVertical: 80,
     alignItems: 'center',
+  },
+  downloadedSection: {
+    marginTop: 12,
+  },
+  emptyDownloadsContainer: {
+    paddingVertical: 60,
+    alignItems: 'center',
+    paddingHorizontal: 24,
   },
   emptyTitle: {
     color: Colors.text,

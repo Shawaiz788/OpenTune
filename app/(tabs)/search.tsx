@@ -297,6 +297,7 @@ export default function SearchScreen() {
         /* Idle Browse All Genres Grid */
         <ScrollView
           style={styles.browseContainer}
+          contentContainerStyle={{ paddingBottom: 130 }}
           showsVerticalScrollIndicator={false}
         >
           <GenreGrid

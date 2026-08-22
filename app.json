@@ -52,12 +52,11 @@
         }
       ],
       [
-        "expo-av",
+        "expo-audio",
         {
           "microphonePermission": false
         }
       ],
-      "expo-audio",
       "expo-asset"
     ],
     "experiments": {

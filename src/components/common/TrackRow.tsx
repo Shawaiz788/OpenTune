@@ -1,10 +1,11 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
-import { Heart, MoreVertical, Music2 } from 'lucide-react-native';
+import { Heart, MoreVertical, Music2, ArrowDownToLine, Check } from 'lucide-react-native';
 import Colors from '../../constants/Colors';
 import { Track } from '../../types/music';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { useLibrary } from '../../context/LibraryContext';
+import { useDownload } from '../../context/DownloadContext';
 
 interface TrackRowProps {
   track: Track;
@@ -23,9 +24,12 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 }) => {
   const { currentTrack, isPlaying, playTrack, togglePlayPause } = useAudioPlayer();
   const { isLiked, toggleLike } = useLibrary();
+  const { isDownloaded, isDownloading } = useDownload();
 
   const isCurrent = currentTrack?.id === track.id || (track.videoId && currentTrack?.videoId === track.videoId);
   const liked = isLiked(track.id || track.videoId || '');
+  const downloaded = isDownloaded(track.id || track.videoId || '');
+  const downloading = isDownloading(track.id || track.videoId || '');
 
   const handlePress = () => {
     if (isCurrent) {
@@ -62,9 +66,16 @@ export const TrackRow: React.FC<TrackRowProps> = ({
         >
           {track.title}
         </Text>
-        <Text style={styles.artist} numberOfLines={1}>
-          {track.artist || 'Unknown Artist'}
-        </Text>
+        <View style={styles.artistRow}>
+          {downloaded && (
+            <View style={styles.downloadIconBadge}>
+              <ArrowDownToLine size={11} color="#000000" />
+            </View>
+          )}
+          <Text style={styles.artist} numberOfLines={1}>
+            {track.artist || 'Unknown Artist'}
+          </Text>
+        </View>
       </View>
 
       <TouchableOpacity
@@ -132,9 +143,23 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 3,
   },
+  artistRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  downloadIconBadge: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 5,
+  },
   artist: {
     color: Colors.textSecondary,
     fontSize: 13,
+    flex: 1,
   },
   activeText: {
     color: Colors.primary,
