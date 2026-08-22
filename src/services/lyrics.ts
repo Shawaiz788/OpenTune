@@ -1,5 +1,5 @@
 /**
- * Lyrics Service - Synchronized and Plain Lyrics via LRCLib & Fallback Engine
+ * Lyrics Service - Synchronized and Plain Lyrics via LRCLib, Lyrics.ovh & Saavn Engine
  */
 import { LyricsData, LyricLine } from '../types/music';
 
@@ -55,29 +55,28 @@ export class LyricsService {
     try {
       const headers = { 'User-Agent': this.userAgent, Accept: 'application/json' };
 
-      // 1. Try exact match by track_name & artist_name
+      // 1. Try exact match by track_name & artist_name on LRCLib
       let url = `${this.baseURL}/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`;
       if (durationSec && durationSec > 0) url += `&duration=${Math.round(durationSec)}`;
 
       let response = await fetch(url, { headers });
       let data = response.ok ? await response.json() : null;
 
-      // 2. If exact match not found, try search by title + artist
-      if (!data || !data.syncedLyrics && !data.plainLyrics) {
+      // 2. If exact match not found, try search by title + artist on LRCLib
+      if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
         const searchUrl = `${this.baseURL}/search?q=${encodeURIComponent(`${title} ${artist}`)}`;
         response = await fetch(searchUrl, { headers });
         if (response.ok) {
           const results = await response.json();
           if (Array.isArray(results) && results.length > 0) {
-            // Find best matching candidate with synced lyrics
             const withSynced = results.find((r: any) => r.syncedLyrics);
             data = withSynced || results[0];
           }
         }
       }
 
-      // 3. If still not found, search by title only
-      if (!data || !data.syncedLyrics && !data.plainLyrics) {
+      // 3. If still not found, search by title only on LRCLib
+      if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
         const searchTitleUrl = `${this.baseURL}/search?track_name=${encodeURIComponent(title)}`;
         response = await fetch(searchTitleUrl, { headers });
         if (response.ok) {
@@ -89,20 +88,65 @@ export class LyricsService {
         }
       }
 
-      if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
-        return { success: false };
+      if (data && (data.syncedLyrics || data.plainLyrics)) {
+        const syncedLyrics = data.syncedLyrics ? this.parseLRC(data.syncedLyrics) : undefined;
+        return {
+          success: true,
+          trackName: data.trackName || title,
+          artistName: data.artistName || artist,
+          plainLyrics: data.plainLyrics || undefined,
+          syncedLyrics,
+          rawSynced: data.syncedLyrics || undefined,
+        };
       }
 
-      const syncedLyrics = data.syncedLyrics ? this.parseLRC(data.syncedLyrics) : undefined;
+      // 4. Fallback: Try Lyrics.ovh API for plain-text lyrics
+      try {
+        const ovhUrl = `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`;
+        const ovhRes = await fetch(ovhUrl, { signal: AbortSignal.timeout(3000) });
+        if (ovhRes.ok) {
+          const ovhData = await ovhRes.json();
+          if (ovhData.lyrics) {
+            return {
+              success: true,
+              trackName: title,
+              artistName: artist,
+              plainLyrics: ovhData.lyrics,
+            };
+          }
+        }
+      } catch {
+        // Continue to next fallback
+      }
 
-      return {
-        success: true,
-        trackName: data.trackName,
-        artistName: data.artistName,
-        plainLyrics: data.plainLyrics || undefined,
-        syncedLyrics,
-        rawSynced: data.syncedLyrics || undefined,
-      };
+      // 5. Fallback: Try Saavn Lyrics API
+      try {
+        const saavnSearch = await fetch(`https://saavn-api-zeta.vercel.app/api/search/songs?query=${encodeURIComponent(`${title} ${artist}`)}`, { signal: AbortSignal.timeout(3000) });
+        if (saavnSearch.ok) {
+          const sJson = await saavnSearch.json();
+          const first = sJson.data?.results?.[0];
+          if (first && (first.hasLyrics === 'true' || first.hasLyrics === true)) {
+            const lRes = await fetch(`https://saavn-api-zeta.vercel.app/api/lyrics?id=${first.id}`);
+            if (lRes.ok) {
+              const lJson = await lRes.json();
+              if (lJson.data?.lyrics) {
+                // Strip out HTML tags if present
+                const cleanPlain = lJson.data.lyrics.replace(/<br\s*[\/]?>/gi, '\n').replace(/<[^>]*>/g, '');
+                return {
+                  success: true,
+                  trackName: title,
+                  artistName: artist,
+                  plainLyrics: cleanPlain,
+                };
+              }
+            }
+          }
+        }
+      } catch {
+        // Continue
+      }
+
+      return { success: false };
     } catch {
       return { success: false };
     }

@@ -12,12 +12,19 @@ import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { LyricLine } from '../../types/music';
 
 export const SyncedLyrics: React.FC = () => {
-  const { lyrics, isLoadingLyrics, positionMillis, seekTo } = useAudioPlayer();
+  const { lyrics, isLoadingLyrics, positionMillis, seekTo, currentTrack, fetchLyricsForCurrentTrack } = useAudioPlayer();
   const scrollViewRef = useRef<ScrollView | null>(null);
   const [activeLineIndex, setActiveLineIndex] = useState<number>(-1);
 
   const syncedLines: LyricLine[] = lyrics?.syncedLyrics || [];
   const hasSynced = syncedLines.length > 0;
+
+  // Auto-fetch lyrics if not yet loaded when lyrics tab is viewed
+  useEffect(() => {
+    if (!lyrics && !isLoadingLyrics && currentTrack) {
+      fetchLyricsForCurrentTrack();
+    }
+  }, [currentTrack, lyrics, isLoadingLyrics, fetchLyricsForCurrentTrack]);
 
   // Track the active lyric line based on playback position
   useEffect(() => {
@@ -46,7 +53,7 @@ export const SyncedLyrics: React.FC = () => {
   if (isLoadingLyrics) {
     return (
       <View style={styles.centerContainer}>
-        <ActivityIndicator size="small" color={Colors.primary} />
+        <ActivityIndicator size="large" color={Colors.primary} />
         <Text style={styles.loadingText}>Loading lyrics...</Text>
       </View>
     );
@@ -57,8 +64,15 @@ export const SyncedLyrics: React.FC = () => {
       <View style={styles.centerContainer}>
         <Text style={styles.emptyTitle}>Lyrics not available</Text>
         <Text style={styles.emptySubtitle}>
-          We couldn't find lyrics for this song
+          We couldn't find lyrics for this track
         </Text>
+        <TouchableOpacity
+          onPress={() => fetchLyricsForCurrentTrack()}
+          style={styles.retryButton}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -106,58 +120,78 @@ export const SyncedLyrics: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'transparent',
+    width: '100%',
   },
   contentContainer: {
     paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingTop: 40,
+    paddingBottom: 140,
   },
   centerContainer: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    paddingHorizontal: 32,
   },
   loadingText: {
+    marginTop: 16,
+    fontSize: 15,
     color: Colors.textSecondary,
-    fontSize: 14,
-    marginTop: 12,
+    fontWeight: '500',
   },
   emptyTitle: {
-    color: Colors.text,
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: '700',
-    marginBottom: 4,
+    color: Colors.text,
+    marginBottom: 8,
+    textAlign: 'center',
   },
   emptySubtitle: {
+    fontSize: 14,
     color: Colors.textSecondary,
-    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 20,
+  },
+  retryButton: {
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  retryButtonText: {
+    color: Colors.text,
+    fontSize: 14,
+    fontWeight: '600',
   },
   lyricLineWrapper: {
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   lyricText: {
-    color: Colors.textSubdued,
     fontSize: 22,
     fontWeight: '700',
+    color: 'rgba(255, 255, 255, 0.35)',
     lineHeight: 32,
   },
   activeLyricText: {
-    color: '#FFFFFF',
     fontSize: 26,
     fontWeight: '800',
-    lineHeight: 36,
+    color: '#FFFFFF',
+    transform: [{ scale: 1.02 }],
   },
   passedLyricText: {
-    color: Colors.textSecondary,
+    color: 'rgba(255, 255, 255, 0.5)',
   },
   plainLyricsWrapper: {
-    paddingVertical: 12,
+    paddingVertical: 20,
   },
   plainLyricsText: {
-    color: Colors.text,
     fontSize: 18,
     lineHeight: 30,
+    color: Colors.text,
     fontWeight: '500',
+    textAlign: 'center',
   },
 });
