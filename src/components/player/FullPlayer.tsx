@@ -134,7 +134,7 @@ export const FullPlayer: React.FC = () => {
         <View style={styles.topHeaderTitleWrapper}>
           <Text style={styles.topSubhead}>PLAYING FROM SEARCH</Text>
           <Text style={styles.topMainHead} numberOfLines={1}>
-            {currentTrack.album || currentTrack.artist || 'Spotify'}
+            {currentTrack.album || currentTrack.artist || 'OpenTune'}
           </Text>
         </View>
 

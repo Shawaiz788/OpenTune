@@ -38,7 +38,7 @@ export class DiscoveryService {
       if (results.results && results.results.length > 0) {
         return results.results.slice(0, 10);
       }
-      const general = await ytmusic.search('Spotify Hits playlist', 'playlists');
+      const general = await ytmusic.search('Top Hits playlist', 'playlists');
       return (general.results || []).slice(0, 10);
     } catch {
       return [];

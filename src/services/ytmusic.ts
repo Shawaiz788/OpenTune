@@ -12,7 +12,7 @@ import { Track, Artist, Album, Playlist } from '../types/music';
 
 export class YTMusicService {
   private baseURL = 'https://music.youtube.com/youtubei/v1';
-  private apiKey = 'AIzaSyC9XL3ZjWjXClIX1FmUxJq--EohcD4_oSs';
+  private apiKey = process.env.EXPO_PUBLIC_YTMUSIC_API_KEY || '';
   private context = {
     client: {
       hl: 'en',
@@ -373,7 +373,7 @@ export class YTMusicService {
   }
 
   private async makeRequest(endpoint: string, params: any) {
-    const url = `${this.baseURL}/${endpoint}?key=${this.apiKey}`;
+    const url = this.apiKey ? `${this.baseURL}/${endpoint}?key=${this.apiKey}` : `${this.baseURL}/${endpoint}`;
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -383,7 +383,7 @@ export class YTMusicService {
   }
 
   private async makeRequestWithContext(endpoint: string, params: any, context: any) {
-    const url = `${this.baseURL}/${endpoint}?key=${this.apiKey}`;
+    const url = this.apiKey ? `${this.baseURL}/${endpoint}?key=${this.apiKey}` : `${this.baseURL}/${endpoint}`;
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
