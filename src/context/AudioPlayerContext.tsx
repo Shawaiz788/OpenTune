@@ -1,6 +1,6 @@
 /**
  * Global Audio Playback Context & Engine
- * Supports background audio streaming, queue management, lyrics, and persistent state
+ * Supports seamless streaming, background playback, queue management, lyrics, and persistent state
  */
 import * as Haptics from 'expo-haptics';
 import React, {
@@ -12,12 +12,11 @@ import React, {
   useState,
 } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { setAudioModeAsync, createAudioPlayer, AudioPlayer } from 'expo-audio';
+import { setAudioModeAsync } from 'expo-audio';
 import YoutubePlayer, { YoutubeIframeRef } from 'react-native-youtube-iframe';
 import { DiscoveryService } from '../services/discovery';
 import { LyricsService } from '../services/lyrics';
 import { StorageService } from '../services/storage';
-import { StreamingService } from '../services/streaming';
 import { LyricsData, RepeatMode, Track } from '../types/music';
 
 interface AudioPlayerContextType {
@@ -51,8 +50,6 @@ interface AudioPlayerContextType {
 const AudioPlayerContext = createContext<AudioPlayerContextType | null>(null);
 
 export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Native expo-audio player instance (persists in background with lock screen & notification controls)
-  const nativePlayerRef = useRef<AudioPlayer | null>(null);
   const ytRef = useRef<YoutubeIframeRef>(null);
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
@@ -66,7 +63,6 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [lyrics, setLyrics] = useState<LyricsData | null>(null);
   const [isLoadingLyrics, setIsLoadingLyrics] = useState<boolean>(false);
-  const [usingNativePlayer, setUsingNativePlayer] = useState<boolean>(true);
 
   // Sync refs
   const originalQueueRef = useRef<Track[]>([]);
@@ -82,8 +78,36 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   isPlayingRef.current = isPlaying;
   const positionMillisRef = useRef<number>(positionMillis);
   positionMillisRef.current = positionMillis;
-  const usingNativePlayerRef = useRef<boolean>(usingNativePlayer);
-  usingNativePlayerRef.current = usingNativePlayer;
+
+  // Configure native audio session for background playback
+  useEffect(() => {
+    setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'doNotMix',
+      shouldRouteThroughEarpiece: false,
+    }).catch((err) => {
+      console.warn('Failed to set audio mode:', err);
+    });
+  }, []);
+
+  // Poll position/duration every 500ms via YoutubeIframeRef
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | null = null;
+    if (isPlaying) {
+      interval = setInterval(async () => {
+        try {
+          if (ytRef.current) {
+            const cur = await ytRef.current.getCurrentTime();
+            const dur = await ytRef.current.getDuration();
+            if (cur !== undefined && cur >= 0) setPositionMillis(Math.floor(cur * 1000));
+            if (dur !== undefined && dur > 0) setDurationMillis(Math.floor(dur * 1000));
+          }
+        } catch { /* ignore */ }
+      }, 500);
+    }
+    return () => { if (interval) clearInterval(interval); };
+  }, [isPlaying]);
 
   const fetchLyrics = useCallback(async (track: Track) => {
     setIsLoadingLyrics(true);
@@ -124,80 +148,8 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, []);
 
-  // Initialize native background audio mode & create persistent expo-audio player
-  useEffect(() => {
-    setAudioModeAsync({
-      playsInSilentMode: true,
-      shouldPlayInBackground: true,
-      interruptionMode: 'doNotMix',
-      shouldRouteThroughEarpiece: false,
-    }).catch((err) => {
-      console.warn('Failed to set audio mode:', err);
-    });
-
-    try {
-      if (!nativePlayerRef.current) {
-        const player = createAudioPlayer(null, {
-          updateInterval: 500,
-        });
-        nativePlayerRef.current = player;
-
-        // Subscribe to real-time playback updates from native ExoPlayer / AVPlayer
-        player.addListener('playbackStatusUpdate', (status) => {
-          if (status.currentTime !== undefined && status.currentTime >= 0) {
-            setPositionMillis(Math.floor(status.currentTime * 1000));
-          }
-          if (status.duration !== undefined && status.duration > 0) {
-            setDurationMillis(Math.floor(status.duration * 1000));
-          }
-          setIsPlaying(status.playing);
-          setIsBuffering(status.isBuffering);
-
-          if (status.didJustFinish) {
-            if (repeatModeRef.current === 'one') {
-              player.seekTo(0);
-              player.play();
-            } else {
-              handleNextTrack();
-            }
-          }
-        });
-      }
-    } catch (e) {
-      console.warn('Failed to initialize native audio player:', e);
-    }
-
-    return () => {
-      if (nativePlayerRef.current) {
-        try {
-          nativePlayerRef.current.clearLockScreenControls();
-          nativePlayerRef.current.remove();
-        } catch { /* ignore */ }
-      }
-    };
-  }, [handleNextTrack]);
-
-  // Fallback webview player position poller (only active if YouTube iframe is used)
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | null = null;
-    if (isPlaying && !usingNativePlayer) {
-      interval = setInterval(async () => {
-        try {
-          if (ytRef.current) {
-            const cur = await ytRef.current.getCurrentTime();
-            const dur = await ytRef.current.getDuration();
-            if (cur !== undefined && cur >= 0) setPositionMillis(Math.floor(cur * 1000));
-            if (dur !== undefined && dur > 0) setDurationMillis(Math.floor(dur * 1000));
-          }
-        } catch { /* ignore */ }
-      }, 500);
-    }
-    return () => { if (interval) clearInterval(interval); };
-  }, [isPlaying, usingNativePlayer]);
-
   const onPlayerStateChange = useCallback(
     async (state: string) => {
-      if (usingNativePlayerRef.current) return;
       if (state === 'playing') {
         setIsPlaying(true);
         setIsBuffering(false);
@@ -251,41 +203,10 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
         StorageService.addToRecentlyPlayed(track);
         fetchLyrics(track);
-
-        // Resolve audio source: local offline file or proxied stream
-        let streamUrl = track.localAudioUri;
-        if (!streamUrl) {
-          const streamInfo = await StreamingService.getAudioStream(track.videoId || track.id);
-          if (streamInfo?.url) {
-            streamUrl = streamInfo.url;
-          }
-        }
-
-        if (streamUrl && nativePlayerRef.current) {
-          setUsingNativePlayer(true);
-          nativePlayerRef.current.replace({ uri: streamUrl });
-          nativePlayerRef.current.play();
-          nativePlayerRef.current.setActiveForLockScreen(
-            true,
-            {
-              title: track.title || 'Track',
-              artist: track.artist || 'Artist',
-              albumTitle: 'OpenTune',
-              artworkUrl: track.highResThumbnail || track.thumbnail,
-            },
-            {
-              showSeekBackward: true,
-              showSeekForward: true,
-            }
-          );
-        } else {
-          setUsingNativePlayer(false);
-        }
       } catch (err) {
         console.warn('Error playing track:', err);
         setIsBuffering(false);
         setIsPlaying(false);
-        setUsingNativePlayer(false);
       }
     },
     [fetchLyrics]
@@ -294,18 +215,12 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const pause = useCallback(async () => {
     isPlayingRef.current = false;
     setIsPlaying(false);
-    if (usingNativePlayerRef.current && nativePlayerRef.current) {
-      nativePlayerRef.current.pause();
-    }
   }, []);
 
   const resume = useCallback(async () => {
     if (!currentTrackRef.current) return;
     isPlayingRef.current = true;
     setIsPlaying(true);
-    if (usingNativePlayerRef.current && nativePlayerRef.current) {
-      nativePlayerRef.current.play();
-    }
   }, []);
 
   const togglePlayPause = useCallback(async () => {
@@ -325,9 +240,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const seekTo = useCallback(async (posMillis: number) => {
     const seconds = Math.floor(posMillis / 1000);
     setPositionMillis(posMillis);
-    if (usingNativePlayerRef.current && nativePlayerRef.current) {
-      await nativePlayerRef.current.seekTo(seconds);
-    } else if (ytRef.current) {
+    if (ytRef.current) {
       try { await ytRef.current.seekTo(seconds, true); } catch { /* ignore */ }
     }
   }, []);
@@ -340,9 +253,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const playPrevious = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (positionMillisRef.current > 3000) {
-      if (usingNativePlayerRef.current && nativePlayerRef.current) {
-        await nativePlayerRef.current.seekTo(0);
-      } else if (ytRef.current) {
+      if (ytRef.current) {
         try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ }
       }
       setPositionMillis(0);
@@ -354,9 +265,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       setQueueIndex(idx - 1);
       await playTrack(q[idx - 1]);
     } else {
-      if (usingNativePlayerRef.current && nativePlayerRef.current) {
-        await nativePlayerRef.current.seekTo(0);
-      } else if (ytRef.current) {
+      if (ytRef.current) {
         try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ }
       }
       setPositionMillis(0);
@@ -429,12 +338,6 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setDurationMillis(1);
     setLyrics(null);
     originalQueueRef.current = [];
-    if (nativePlayerRef.current) {
-      try {
-        nativePlayerRef.current.clearLockScreenControls();
-        nativePlayerRef.current.pause();
-      } catch { /* ignore */ }
-    }
   }, []);
 
   const activeVideoId = currentTrack?.videoId || currentTrack?.id || '';
@@ -471,8 +374,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     >
       {children}
 
-      {/* Fallback YouTube iframe webview if native stream is unavailable */}
-      {!usingNativePlayer && activeVideoId ? (
+      {activeVideoId ? (
         <View style={styles.hiddenPlayer} pointerEvents="none">
           <YoutubePlayer
             ref={ytRef}
