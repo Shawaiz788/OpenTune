@@ -31,20 +31,23 @@ interface TrackOptionsSheetProps {
   track: Track | null;
   visible: boolean;
   onClose: () => void;
+  playlistId?: string;
+  onRemoveFromPlaylist?: () => void;
 }
 
 export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
   track,
   visible,
   onClose,
+  playlistId,
+  onRemoveFromPlaylist,
 }) => {
   const router = useRouter();
   const { addToQueue, playTrack } = useAudioPlayer();
-  const { isLiked, toggleLike, customPlaylists, addTrackToPlaylist, createPlaylist } = useLibrary();
+  const { isLiked, toggleLike, customPlaylists, addTrackToPlaylist, removeTrackFromPlaylist, createPlaylist } = useLibrary();
   const { isDownloaded, isDownloading, downloadTrack, removeDownload, getDownloadProgress } = useDownload();
 
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
-  const [newPlaylistName, setNewPlaylistName] = useState('');
 
   if (!track) return null;
 
@@ -82,10 +85,18 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
     onClose();
   };
 
-  const handleAddToPlaylist = async (playlistId: string) => {
-    await addTrackToPlaylist(playlistId, track);
+  const handleAddToPlaylist = async (targetPlaylistId: string) => {
+    await addTrackToPlaylist(targetPlaylistId, track);
     setShowPlaylistPicker(false);
     onClose();
+  };
+
+  const handleRemoveFromThisPlaylist = async () => {
+    if (playlistId) {
+      await removeTrackFromPlaylist(playlistId, track.id || track.videoId || '');
+      onRemoveFromPlaylist?.();
+      onClose();
+    }
   };
 
   const handleToggleDownload = async () => {
@@ -175,6 +186,19 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
           ) : (
             /* Main Actions List */
             <ScrollView style={styles.optionsList}>
+              {/* Option to Remove from Current Playlist if open inside a custom playlist */}
+              {playlistId && (
+                <TouchableOpacity
+                  style={styles.optionRow}
+                  onPress={handleRemoveFromThisPlaylist}
+                >
+                  <Trash2 size={22} color={Colors.error} />
+                  <Text style={[styles.optionText, { color: Colors.error }]}>
+                    Remove from this playlist
+                  </Text>
+                </TouchableOpacity>
+              )}
+
               <TouchableOpacity
                 style={styles.optionRow}
                 onPress={() => toggleLike(track)}
@@ -263,80 +287,83 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
     justifyContent: 'flex-end',
   },
   backdrop: {
     flex: 1,
   },
   sheetContainer: {
-    backgroundColor: Colors.backgroundElevated,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    paddingBottom: 34,
-    maxHeight: '75%',
+    backgroundColor: Colors.card,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingTop: 16,
+    paddingBottom: 36,
+    maxHeight: '80%',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
+    paddingHorizontal: 20,
+    paddingBottom: 16,
   },
   headerImage: {
-    width: 52,
-    height: 52,
-    borderRadius: 6,
+    width: 50,
+    height: 50,
+    borderRadius: 8,
+    marginRight: 14,
   },
   headerInfo: {
     flex: 1,
-    marginLeft: 12,
-    marginRight: 8,
   },
   headerTitle: {
-    color: Colors.text,
     fontSize: 16,
     fontWeight: '700',
+    color: Colors.text,
+    marginBottom: 4,
   },
   headerArtist: {
+    fontSize: 14,
     color: Colors.textSecondary,
-    fontSize: 13,
-    marginTop: 2,
   },
   closeBtn: {
-    padding: 6,
+    padding: 8,
   },
   divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: Colors.borderLight,
-    marginBottom: 8,
+    height: 1,
+    backgroundColor: Colors.border,
   },
   optionsList: {
-    paddingHorizontal: 8,
+    paddingTop: 8,
   },
   playlistPickerContainer: {
-    paddingHorizontal: 16,
-    maxHeight: 300,
+    paddingTop: 8,
+    maxHeight: 320,
   },
   sectionTitle: {
-    color: Colors.textSecondary,
     fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 12,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
   },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    gap: 16,
   },
   optionText: {
-    color: Colors.text,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '500',
-    marginLeft: 16,
+    color: Colors.text,
     flex: 1,
   },
   trackCountText: {
-    color: Colors.textSubdued,
-    fontSize: 13,
+    fontSize: 14,
+    color: Colors.textSecondary,
   },
 });

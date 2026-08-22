@@ -241,6 +241,13 @@ export default function PlaylistScreen() {
       <TrackOptionsSheet
         track={selectedTrackForOptions}
         visible={!!selectedTrackForOptions}
+        playlistId={isCustom ? (playlist.id || (id as string)) : undefined}
+        onRemoveFromPlaylist={() => {
+          if (isCustom && playlist.id) {
+            const updated = customPlaylists.find((p) => p.id === playlist.id || p.playlistId === playlist.id);
+            if (updated) setPlaylist(updated);
+          }
+        }}
         onClose={() => setSelectedTrackForOptions(null)}
       />
     </SafeAreaView>
