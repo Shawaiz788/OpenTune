@@ -11,6 +11,7 @@ export interface Track {
   thumbnail?: string;
   highResThumbnail?: string;
   fallbackVideoId?: string;
+  localAudioUri?: string;
 }
 
 export interface Artist {
