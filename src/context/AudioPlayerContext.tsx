@@ -300,15 +300,19 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         });
 
         player.play();
-        player.setActiveForLockScreen(
-          true,
-          {
-            title: resolvedTrack.title || 'Track',
-            artist: resolvedTrack.artist || 'Artist',
-            albumTitle: resolvedTrack.album || 'OpenTune',
-            artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
-          }
-        );
+        try {
+          player.setActiveForLockScreen(
+            true,
+            {
+              title: resolvedTrack.title || 'Track',
+              artist: resolvedTrack.artist || 'Artist',
+              albumTitle: resolvedTrack.album || 'OpenTune',
+              artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
+            }
+          );
+        } catch (lockScreenErr) {
+          console.warn('Lock screen registration warning:', lockScreenErr);
+        }
       } catch (err) {
         if (sessionId === playSessionRef.current) {
           console.warn('Error playing track:', err);

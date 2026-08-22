@@ -22,10 +22,123 @@ index 320062e..647295c 100644
      if (isActiveForLockScreen) {
        AudioControlsService.setActivePlayer(context, null)
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 04486e2..1fefc65 100644
+index 04486e2..ec0ac21 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-@@ -132,20 +132,26 @@ class AudioControlsService : MediaSessionService() {
+@@ -53,25 +53,36 @@ class AudioControlsService : MediaSessionService() {
+   }
+ 
+   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+-    // Handle media button actions dispatched from notification
+     when (intent?.action) {
+       ACTION_PLAY -> withPlayerOnAppThread { it.play() }
+       ACTION_PAUSE -> withPlayerOnAppThread { it.pause() }
+       ACTION_TOGGLE -> withPlayerOnAppThread { player ->
+         if (player.isPlaying) player.pause() else player.play()
+       }
+-
+-      ACTION_SEEK_FORWARD -> withPlayerOnAppThread { player ->
+-        player.seekTo(player.currentPosition + SEEK_INTERVAL_MS)
++      ACTION_NEXT,
++      ACTION_SEEK_FORWARD -> {
++        onNextPressed()
++        withPlayerOnAppThread { player ->
++          val dur = player.duration
++          if (dur > 0) player.seekTo((dur * 1000).toLong())
++        }
+       }
+-
+-      ACTION_SEEK_BACKWARD -> withPlayerOnAppThread { player ->
+-        player.seekTo(player.currentPosition - SEEK_INTERVAL_MS)
++      ACTION_PREV,
++      ACTION_SEEK_BACKWARD -> {
++        withPlayerOnAppThread { player ->
++          if (player.currentPosition > 3000L) {
++            player.seekTo(0L)
++          } else {
++            onPreviousPressed()
++          }
++        }
+       }
+     }
+ 
+-    // Ensure channel exists and update current notification
+-    postOrStartForegroundNotification(startInForeground = false)
++    try {
++      postOrStartForegroundNotification(startInForeground = false)
++    } catch (_: Exception) {}
++
+     return super.onStartCommand(intent, flags, startId)
+   }
+ 
+@@ -94,7 +105,7 @@ class AudioControlsService : MediaSessionService() {
+         notificationManager.createNotificationChannel(
+           NotificationChannel(
+             CHANNEL_ID,
+-            CHANNEL_ID,
++            "OpenTune Playback",
+             NotificationManager.IMPORTANCE_LOW
+           )
+         )
+@@ -115,6 +126,27 @@ class AudioControlsService : MediaSessionService() {
+   private fun buildNotification(): Notification? {
+     val session = mediaSession ?: return null
+ 
++    val prevIntent = PendingIntent.getService(
++      this,
++      1,
++      Intent(this, AudioControlsService::class.java).apply { action = ACTION_PREV },
++      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
++    )
++    val toggleIntent = PendingIntent.getService(
++      this,
++      2,
++      Intent(this, AudioControlsService::class.java).apply { action = ACTION_TOGGLE },
++      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
++    )
++    val nextIntent = PendingIntent.getService(
++      this,
++      3,
++      Intent(this, AudioControlsService::class.java).apply { action = ACTION_NEXT },
++      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
++    )
++
++    val isPlaying = currentPlayer?.ref?.isPlaying == true
++
+     val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+       .setSmallIcon(androidx.media3.session.R.drawable.media3_icon_circular_play)
+       .setContentTitle(currentMetadata?.title ?: "\u200E")
+@@ -123,31 +155,52 @@ class AudioControlsService : MediaSessionService() {
+       .setLargeIcon(currentArtwork)
+       .setContentIntent(buildContentIntent())
+       .setAutoCancel(false)
++      .setOngoing(isPlaying)
++      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+       .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+-
+-    // Using only session custom layout: do NOT call setShowActionsInCompactView.
+-    // The compact layout will follow the order of the custom layout provided to the session.
+-    builder.setStyle(MediaStyleNotificationHelper.MediaStyle(session))
++      .addAction(
++        androidx.media3.session.R.drawable.media3_icon_previous,
++        "Previous",
++        prevIntent
++      )
++      .addAction(
++        if (isPlaying) androidx.media3.session.R.drawable.media3_icon_pause else androidx.media3.session.R.drawable.media3_icon_play,
++        if (isPlaying) "Pause" else "Play",
++        toggleIntent
++      )
++      .addAction(
++        androidx.media3.session.R.drawable.media3_icon_next,
++        "Next",
++        nextIntent
++      )
++      .setStyle(
++        MediaStyleNotificationHelper.MediaStyle(session)
++          .setShowActionsInCompactView(0, 1, 2)
++      )
+ 
      return builder.build()
    }
  
@@ -51,7 +164,6 @@ index 04486e2..1fefc65 100644
 -          .build()
 -      )
 -    }
-+    // Add previous track button
 +    customLayout.add(
 +      CommandButton.Builder(CommandButton.ICON_PREVIOUS)
 +        .setDisplayName("Previous")
@@ -60,9 +172,11 @@ index 04486e2..1fefc65 100644
 +        .build()
 +    )
  
-     // Add play/pause button (always present)
+-    // Add play/pause button (always present)
      customLayout.add(
-@@ -156,16 +162,14 @@ class AudioControlsService : MediaSessionService() {
+       CommandButton.Builder(if (isPlaying) CommandButton.ICON_PAUSE else CommandButton.ICON_PLAY)
+         .setDisplayName(if (isPlaying) "Pause" else "Play")
+@@ -156,16 +209,13 @@ class AudioControlsService : MediaSessionService() {
          .build()
      )
  
@@ -76,7 +190,6 @@ index 04486e2..1fefc65 100644
 -          .build()
 -      )
 -    }
-+    // Add next track button
 +    customLayout.add(
 +      CommandButton.Builder(CommandButton.ICON_NEXT)
 +        .setDisplayName("Next")
@@ -87,7 +200,55 @@ index 04486e2..1fefc65 100644
  
      session.setCustomLayout(customLayout)
    }
-@@ -222,7 +226,8 @@ class AudioControlsService : MediaSessionService() {
+@@ -174,23 +224,28 @@ class AudioControlsService : MediaSessionService() {
+     val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+     val notification = buildNotification() ?: return
+ 
+-    if (startInForeground) {
+-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+-        startForeground(
+-          notificationId,
+-          notification,
+-          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+-        )
++    try {
++      if (startInForeground) {
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
++          startForeground(
++            notificationId,
++            notification,
++            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
++          )
++        } else {
++          startForeground(notificationId, notification)
++        }
+       } else {
+-        startForeground(notificationId, notification)
++        notificationManager.notify(notificationId, notification)
+       }
+-    } else {
+-      notificationManager.notify(notificationId, notification)
++    } catch (_: Exception) {
++      try {
++        notificationManager.notify(notificationId, notification)
++      } catch (_: Exception) {}
+     }
+   }
+ 
+   override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+-    // Called by Media3 when the session's notification should be updated.
+     postOrStartForegroundNotification(startInForegroundRequired)
+   }
+ 
+@@ -199,7 +254,6 @@ class AudioControlsService : MediaSessionService() {
+     metadata: Metadata? = null,
+     options: AudioLockScreenOptions? = null
+   ) {
+-    // Detach listener from previous player, clear active flag and hide
+     playbackListener?.let { listener ->
+       currentPlayer?.ref?.removeListener(listener)
+     }
+@@ -222,19 +276,17 @@ class AudioControlsService : MediaSessionService() {
      if (player != null) {
        mediaSession?.release()
  
@@ -97,7 +258,169 @@ index 04486e2..1fefc65 100644
          .setCallback(AudioMediaSessionCallback())
          .build()
  
-@@ -339,6 +344,8 @@ class AudioControlsService : MediaSessionService() {
+       addSession(session)
+       mediaSession = session
+ 
+-      // Set initial custom layout
+       updateSessionCustomLayout(player.ref.isPlaying)
+-
+       postOrStartForegroundNotification(startInForeground = true)
+ 
+-      // Listen for playback state changes to refresh notification and update custom layout
+       val listener = object : Player.Listener {
+         override fun onIsPlayingChanged(isPlaying: Boolean) {
+           updateSessionCustomLayout(isPlaying)
+@@ -245,90 +297,101 @@ class AudioControlsService : MediaSessionService() {
+           postOrStartForegroundNotification(startInForeground = false)
+         }
+       }
+-      playbackListener = listener
+       player.ref.addListener(listener)
+-      // Initial update now that session exists
+-      postOrStartForegroundNotification(startInForeground = false)
+-    } else {
+-      clearSessionInternal()
++      playbackListener = listener
+     }
+   }
+ 
+   private fun updateMetadataInternal(player: AudioPlayer, metadata: Metadata?) {
+-    if (player != currentPlayer || metadata == currentMetadata) {
+-      return
+-    }
+-    currentMetadata = metadata
+-    currentMetadata?.artworkUrl?.let {
+-      loadArtworkFromUrl(it) { bitmap ->
+-        currentArtwork = bitmap
++    if (currentPlayer == player) {
++      currentMetadata = metadata
++      metadata?.artworkUrl?.let {
++        loadArtworkFromUrl(it) { bitmap ->
++          currentArtwork = bitmap
++          postOrStartForegroundNotification(startInForeground = false)
++        }
++      } ?: run {
++        currentArtwork = null
+         postOrStartForegroundNotification(startInForeground = false)
+       }
+-    } ?: postOrStartForegroundNotification(startInForeground = false)
++    }
+   }
+ 
+   private fun clearSessionInternal() {
+-    currentPlayer?.isActiveForLockScreen = false
+     playbackListener?.let { listener ->
+       currentPlayer?.ref?.removeListener(listener)
+     }
+     playbackListener = null
++    currentPlayer?.isActiveForLockScreen = false
+     currentPlayer = null
+     currentMetadata = null
++    currentArtwork = null
++    currentArtworkUrl = null
+     mediaSession?.release()
+     mediaSession = null
+-    stopForeground(STOP_FOREGROUND_REMOVE)
+-  }
+-
+-  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+-    return mediaSession
++    hideNotification()
++    stopSelf()
+   }
+ 
+-  private fun withPlayerOnAppThread(block: (Player) -> Unit) {
+-    val player = currentPlayer?.ref ?: return
+-    val looper: Looper = player.applicationLooper
+-    if (Looper.myLooper() == looper) {
+-      block(player)
++  private fun hideNotification() {
++    val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
++    notificationManager.cancel(notificationId)
++    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
++      stopForeground(STOP_FOREGROUND_REMOVE)
+     } else {
+-      Handler(looper).post { block(player) }
++      @Suppress("DEPRECATION")
++      stopForeground(true)
+     }
+   }
+ 
+-  override fun onBind(intent: Intent?): IBinder {
+-    return super.onBind(intent) ?: binder
++  private fun withPlayerOnAppThread(action: (AudioPlayer) -> Unit) {
++    currentPlayer?.let { player ->
++      Handler(Looper.getMainLooper()).post {
++        action(player)
++      }
++    }
+   }
+ 
+-  private fun loadArtworkFromUrl(url: URL, callback: (Bitmap?) -> Unit) {
+-    if (url != currentArtworkUrl) {
+-      currentArtworkUrl = url
+-      scope.launch {
+-        try {
+-          val inputStream = url.openConnection().getInputStream()
+-          val bitmap = BitmapFactory.decodeStream(inputStream)
+-          callback(bitmap)
+-        } catch (e: Exception) {
+-          callback(null)
++  private fun loadArtworkFromUrl(url: URL, onLoaded: (Bitmap?) -> Unit) {
++    if (url == currentArtworkUrl && currentArtwork != null) {
++      onLoaded(currentArtwork)
++      return
++    }
++
++    currentArtworkUrl = url
++    currentArtwork = null
++
++    scope.launch {
++      val bitmap = try {
++        url.openStream().use { stream ->
++          BitmapFactory.decodeStream(stream)
++        }
++      } catch (e: Exception) {
++        null
++      }
++
++      Handler(Looper.getMainLooper()).post {
++        if (url == currentArtworkUrl) {
++          currentArtwork = bitmap
++          onLoaded(bitmap)
+         }
+       }
+     }
+   }
+ 
+-  private fun hideNotification() {
+-    val notificationManager: NotificationManager =
+-      getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+-    notificationManager.cancel(notificationId)
++  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
++    return mediaSession
++  }
++
++  override fun onBind(intent: Intent?): IBinder {
++    super.onBind(intent)
++    return binder
+   }
+ 
+   override fun onDestroy() {
+     super.onDestroy()
++    scope.cancel()
+     instance = null
+-    try {
+-      scope.cancel()
+-    } catch (e: Exception) {
+-      //
+-    }
+-    mediaSession?.release()
+-    currentPlayer = null
+   }
+ 
+   companion object {
+@@ -339,6 +402,8 @@ class AudioControlsService : MediaSessionService() {
  
      const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
      const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_REWIND"
@@ -106,6 +429,27 @@ index 04486e2..1fefc65 100644
  
      const val SEEK_INTERVAL_MS = 10000L
  
+@@ -362,10 +427,16 @@ class AudioControlsService : MediaSessionService() {
+         service.setActivePlayerInternal(player, metadata, options)
+       } else {
+         val intent = Intent(context, AudioControlsService::class.java)
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+-          context.startForegroundService(intent)
+-        } else {
+-          context.startService(intent)
++        try {
++          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++            context.startForegroundService(intent)
++          } else {
++            context.startService(intent)
++          }
++        } catch (_: Exception) {
++          try {
++            context.startService(intent)
++          } catch (_: Exception) {}
+         }
+ 
+         pendingPlayer = player
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioForwardingPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioForwardingPlayer.kt
 new file mode 100644
 index 0000000..dc6606f
