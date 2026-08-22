@@ -30,8 +30,6 @@ interface AudioPlayerContextType {
   repeatMode: RepeatMode;
   lyrics: LyricsData | null;
   isLoadingLyrics: boolean;
-
-  // Actions
   playTrack: (track: Track, newQueue?: Track[], startIndex?: number) => Promise<void>;
   togglePlayPause: () => Promise<void>;
   pause: () => Promise<void>;
@@ -50,10 +48,9 @@ interface AudioPlayerContextType {
 
 const AudioPlayerContext = createContext<AudioPlayerContextType | null>(null);
 
-export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
-  children,
-}) => {
-  const playerRef = useRef<YoutubeIframeRef>(null);
+export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // YoutubePlayer ref — seekTo/getDuration/getCurrentTime all use injectJavaScript internally
+  const ytRef = useRef<YoutubeIframeRef>(null);
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -67,6 +64,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   const [lyrics, setLyrics] = useState<LyricsData | null>(null);
   const [isLoadingLyrics, setIsLoadingLyrics] = useState<boolean>(false);
 
+  // Sync refs
   const originalQueueRef = useRef<Track[]>([]);
   const repeatModeRef = useRef<RepeatMode>(repeatMode);
   repeatModeRef.current = repeatMode;
@@ -78,42 +76,32 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   currentTrackRef.current = currentTrack;
   const isPlayingRef = useRef<boolean>(isPlaying);
   isPlayingRef.current = isPlaying;
+  const positionMillisRef = useRef<number>(positionMillis);
+  positionMillisRef.current = positionMillis;
 
-  // Real-time progress ticker when playing
+  // Poll position/duration every 500ms via YoutubeIframeRef
   useEffect(() => {
-    let interval: any = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
     if (isPlaying) {
       interval = setInterval(async () => {
         try {
-          if (playerRef.current) {
-            const currentTime = await playerRef.current.getCurrentTime();
-            const totalDuration = await playerRef.current.getDuration();
-            if (currentTime !== undefined && currentTime >= 0) {
-              setPositionMillis(Math.floor(currentTime * 1000));
-            }
-            if (totalDuration !== undefined && totalDuration > 0) {
-              setDurationMillis(Math.floor(totalDuration * 1000));
-            }
+          if (ytRef.current) {
+            const cur = await ytRef.current.getCurrentTime();
+            const dur = await ytRef.current.getDuration();
+            if (cur !== undefined && cur >= 0) setPositionMillis(Math.floor(cur * 1000));
+            if (dur !== undefined && dur > 0) setDurationMillis(Math.floor(dur * 1000));
           }
-        } catch {
-          // Ignore
-        }
+        } catch { /* ignore */ }
       }, 500);
     }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
+    return () => { if (interval) clearInterval(interval); };
   }, [isPlaying]);
 
-  // Fetch lyrics when track changes
+
   const fetchLyrics = useCallback(async (track: Track) => {
     setIsLoadingLyrics(true);
     try {
-      const data = await LyricsService.getLyrics(
-        track.title,
-        track.artist,
-        track.durationSec
-      );
+      const data = await LyricsService.getLyrics(track.title, track.artist, track.durationSec);
       setLyrics(data);
     } catch {
       setLyrics({ success: false });
@@ -123,16 +111,12 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const fetchLyricsForCurrentTrack = useCallback(async () => {
-    if (currentTrack) {
-      await fetchLyrics(currentTrack);
-    }
+    if (currentTrack) await fetchLyrics(currentTrack);
   }, [currentTrack, fetchLyrics]);
 
-  // Handle next track logic
   const handleNextTrack = useCallback(async () => {
     const q = queueRef.current;
     const idx = queueIndexRef.current;
-
     if (idx + 1 < q.length) {
       const nextTrack = q[idx + 1];
       setQueueIndex(idx + 1);
@@ -141,7 +125,6 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       setQueueIndex(0);
       await playTrack(q[0]);
     } else if (currentTrackRef.current) {
-      // Auto-Radio: queue finished, dynamically fetch related tracks
       const radioTracks = await DiscoveryService.getRadioTracks(
         currentTrackRef.current.videoId || currentTrackRef.current.id
       );
@@ -154,29 +137,21 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, []);
 
-  // Player state change handler — only sync state if it matches user intent
   const onPlayerStateChange = useCallback(
     async (state: string) => {
       if (state === 'playing') {
-        // Only accept 'playing' from the player if the user actually wants to play
-        if (isPlayingRef.current) {
-          setIsPlaying(true);
-        }
+        setIsPlaying(true);
         setIsBuffering(false);
       } else if (state === 'paused') {
-        // Only sync paused if the user actually wants to pause
-        if (!isPlayingRef.current) {
-          setIsPlaying(false);
-        }
+        setIsPlaying(false);
         setIsBuffering(false);
       } else if (state === 'buffering') {
         setIsBuffering(true);
       } else if (state === 'ended') {
         setIsBuffering(false);
         if (repeatModeRef.current === 'one') {
-          if (playerRef.current) {
-            await playerRef.current.seekTo(0, true);
-          }
+          // Loop: seek to 0 and let play={true} keep it playing
+          if (ytRef.current) { try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ } }
         } else {
           await handleNextTrack();
         }
@@ -185,25 +160,23 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     [handleNextTrack]
   );
 
-  // Player ready handler — just mark ready, don't seekTo (which auto-resumes)
   const onPlayerReady = useCallback(() => {
     setIsBuffering(false);
   }, []);
 
-  // Play a specific track
   const playTrack = useCallback(
     async (track: Track, newQueue?: Track[], startIndex?: number) => {
       try {
         setIsBuffering(true);
         setCurrentTrack(track);
         setPositionMillis(0);
+        isPlayingRef.current = true;
         setIsPlaying(true);
 
         if (track.durationSec && track.durationSec > 0) {
           setDurationMillis(track.durationSec * 1000);
         }
 
-        // Update Queue
         if (newQueue && newQueue.length > 0) {
           originalQueueRef.current = newQueue;
           setQueue(newQueue);
@@ -218,13 +191,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
           setQueueIndex(updated.length - 1);
         }
 
-        // Set intent ref immediately so onPlayerStateChange guards work
-        isPlayingRef.current = true;
-
-        // Save to Recently Played
         StorageService.addToRecentlyPlayed(track);
-
-        // Fetch Lyrics
         fetchLyrics(track);
       } catch (err) {
         console.warn('Error playing track:', err);
@@ -235,29 +202,23 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     [fetchLyrics]
   );
 
+  // pause/resume: just toggle the isPlaying state.
+  // The library now uses injectJavaScript for play/pause (patched), so play={isPlaying} works correctly.
   const pause = useCallback(async () => {
     isPlayingRef.current = false;
     setIsPlaying(false);
   }, []);
 
   const resume = useCallback(async () => {
-    if (!currentTrack) return;
+    if (!currentTrackRef.current) return;
     isPlayingRef.current = true;
     setIsPlaying(true);
-    // Seek to current position to force the player to start streaming from right spot
-    if (playerRef.current) {
-      try {
-        playerRef.current.seekTo(Math.floor(positionMillis / 1000), true);
-      } catch {
-        // Ignore
-      }
-    }
-  }, [currentTrack, positionMillis]);
+  }, []);
 
   const togglePlayPause = useCallback(async () => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      if (!currentTrack) return;
+      if (!currentTrackRef.current) return;
       if (isPlayingRef.current) {
         await pause();
       } else {
@@ -266,18 +227,12 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch (err) {
       console.warn('Toggle play/pause error:', err);
     }
-  }, [currentTrack, pause, resume]);
+  }, [pause, resume]);
 
   const seekTo = useCallback(async (posMillis: number) => {
-    if (playerRef.current) {
-      try {
-        const seconds = Math.floor(posMillis / 1000);
-        await playerRef.current.seekTo(seconds, true);
-        setPositionMillis(posMillis);
-      } catch (err) {
-        console.warn('Seek error:', err);
-      }
-    }
+    const seconds = Math.floor(posMillis / 1000);
+    setPositionMillis(posMillis);
+    if (ytRef.current) { try { await ytRef.current.seekTo(seconds, true); } catch { /* ignore */ } }
   }, []);
 
   const playNext = useCallback(async () => {
@@ -287,45 +242,38 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const playPrevious = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (positionMillis > 3000 && playerRef.current) {
-      await playerRef.current.seekTo(0, true);
+    if (positionMillisRef.current > 3000) {
+      if (ytRef.current) { try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ } }
       setPositionMillis(0);
       return;
     }
-
     const q = queueRef.current;
     const idx = queueIndexRef.current;
-
     if (idx > 0 && q.length > 0) {
-      const prevTrack = q[idx - 1];
       setQueueIndex(idx - 1);
-      await playTrack(prevTrack);
-    } else if (playerRef.current) {
-      await playerRef.current.seekTo(0, true);
+      await playTrack(q[idx - 1]);
+    } else {
+      if (ytRef.current) { try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ } }
       setPositionMillis(0);
     }
-  }, [positionMillis, playTrack]);
+  }, [playTrack]);
+
 
   const toggleShuffle = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setShuffle((prev) => {
       const next = !prev;
       if (next && currentTrack) {
-        const remaining = originalQueueRef.current.filter(
-          (t) => t.id !== currentTrack.id
-        );
+        const remaining = originalQueueRef.current.filter((t) => t.id !== currentTrack.id);
         for (let i = remaining.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
           [remaining[i], remaining[j]] = [remaining[j], remaining[i]];
         }
-        const shuffled = [currentTrack, ...remaining];
-        setQueue(shuffled);
+        setQueue([currentTrack, ...remaining]);
         setQueueIndex(0);
       } else {
         setQueue(originalQueueRef.current);
-        const currIdx = originalQueueRef.current.findIndex(
-          (t) => t.id === currentTrack?.id
-        );
+        const currIdx = originalQueueRef.current.findIndex((t) => t.id === currentTrack?.id);
         setQueueIndex(currIdx >= 0 ? currIdx : 0);
       }
       return next;
@@ -350,9 +298,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   const removeFromQueue = useCallback((index: number) => {
     setQueue((prev) => {
       const updated = prev.filter((_, i) => i !== index);
-      originalQueueRef.current = originalQueueRef.current.filter(
-        (_, i) => i !== index
-      );
+      originalQueueRef.current = originalQueueRef.current.filter((_, i) => i !== index);
       return updated;
     });
   }, []);
@@ -370,6 +316,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [currentTrack]);
 
   const stopTrack = useCallback(() => {
+    isPlayingRef.current = false;
     setIsPlaying(false);
     setCurrentTrack(null);
     setQueue([]);
@@ -414,11 +361,10 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     >
       {children}
 
-      {/* Embedded Background Audio Engine */}
       {activeVideoId ? (
-        <View style={styles.hiddenPlayerContainer} pointerEvents="none">
+        <View style={styles.hiddenPlayer} pointerEvents="none">
           <YoutubePlayer
-            ref={playerRef}
+            ref={ytRef}
             height={1}
             width={1}
             play={isPlaying}
@@ -454,12 +400,14 @@ export const useAudioPlayer = () => {
 };
 
 const styles = StyleSheet.create({
-  hiddenPlayerContainer: {
+  hiddenPlayer: {
     position: 'absolute',
-    top: -100,
-    left: -100,
+    top: -200,
+    left: -200,
     width: 1,
     height: 1,
     opacity: 0.01,
+    zIndex: -9999,
   },
 });
+
