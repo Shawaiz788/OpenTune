@@ -308,6 +308,10 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
               artist: resolvedTrack.artist || 'Artist',
               albumTitle: resolvedTrack.album || 'OpenTune',
               artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
+            },
+            {
+              showSeekBackward: true,
+              showSeekForward: true,
             }
           );
         } catch (lockScreenErr) {
