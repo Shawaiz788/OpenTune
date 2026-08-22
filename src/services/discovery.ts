@@ -58,12 +58,19 @@ export class DiscoveryService {
   }
 
   /**
-   * Generates dynamic radio tracks starting from a videoId
+   * Generates dynamic radio tracks starting from a videoId, title, or artist
    */
-  static async getRadioTracks(videoId: string): Promise<Track[]> {
+  static async getRadioTracks(videoId?: string, title?: string, artist?: string): Promise<Track[]> {
     try {
-      const radio = await ytmusic.getWatchPlaylist(videoId, undefined, true, false, 30);
-      return radio.tracks || [];
+      if (videoId) {
+        const radio = await ytmusic.getWatchPlaylist(videoId, undefined, true, false, 25);
+        if (radio.tracks && radio.tracks.length > 1) {
+          return radio.tracks;
+        }
+      }
+      const query = artist ? `${artist} songs` : title ? `${title} radio` : 'Trending Pop Songs';
+      const searchRes = await ytmusic.search(query, 'songs');
+      return (searchRes.results || []).filter((r: any) => r.id && r.title) as Track[];
     } catch {
       return [];
     }

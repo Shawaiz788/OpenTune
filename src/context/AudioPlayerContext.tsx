@@ -124,22 +124,26 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const handleNextTrack = useCallback(async () => {
     const q = queueRef.current;
     const idx = queueIndexRef.current;
-    if (idx + 1 < q.length) {
+
+    if (idx >= 0 && idx + 1 < q.length) {
       const nextTrack = q[idx + 1];
-      setQueueIndex(idx + 1);
-      await playTrack(nextTrack);
+      await playTrack(nextTrack, q, idx + 1);
     } else if (repeatModeRef.current === 'all' && q.length > 0) {
-      setQueueIndex(0);
-      await playTrack(q[0]);
-    } else if (currentTrackRef.current) {
+      await playTrack(q[0], q, 0);
+    } else {
+      // Auto-generate recommendations so next track ALWAYS works seamlessly!
+      const current = currentTrackRef.current;
       const radioTracks = await DiscoveryService.getRadioTracks(
-        currentTrackRef.current.videoId || currentTrackRef.current.id
+        current?.videoId || current?.id,
+        current?.title,
+        current?.artist
       );
-      if (radioTracks.length > 0) {
-        const updatedQueue = [...q, ...radioTracks];
-        setQueue(updatedQueue);
-        setQueueIndex(idx + 1);
-        await playTrack(radioTracks[0]);
+      const filtered = radioTracks.filter((t) => !q.some((existing) => existing.id === t.id));
+      if (filtered.length > 0) {
+        const updatedQueue = [...q, ...filtered];
+        await playTrack(filtered[0], updatedQueue, q.length);
+      } else if (q.length > 0) {
+        await playTrack(q[0], q, 0);
       }
     }
   }, []);
@@ -168,18 +172,32 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           setDurationMillis(track.durationSec * 1000);
         }
 
+        // Queue synchronization
         if (newQueue && newQueue.length > 0) {
           originalQueueRef.current = newQueue;
           setQueue(newQueue);
+          queueRef.current = newQueue;
           const index =
             startIndex !== undefined
               ? startIndex
               : newQueue.findIndex((t) => t.id === track.id);
-          setQueueIndex(index >= 0 ? index : 0);
-        } else if (!queueRef.current.some((t) => t.id === track.id)) {
-          const updated = [...queueRef.current, track];
-          setQueue(updated);
-          setQueueIndex(updated.length - 1);
+          const resolvedIndex = index >= 0 ? index : 0;
+          setQueueIndex(resolvedIndex);
+          queueIndexRef.current = resolvedIndex;
+        } else {
+          const existingIdx = queueRef.current.findIndex((t) => t.id === track.id);
+          if (existingIdx >= 0) {
+            setQueueIndex(existingIdx);
+            queueIndexRef.current = existingIdx;
+          } else {
+            const updated = [...queueRef.current, track];
+            setQueue(updated);
+            queueRef.current = updated;
+            originalQueueRef.current = updated;
+            const newIdx = updated.length - 1;
+            setQueueIndex(newIdx);
+            queueIndexRef.current = newIdx;
+          }
         }
 
         // 2. Check if track is downloaded locally on device
@@ -217,6 +235,24 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
         StorageService.addToRecentlyPlayed(resolvedTrack);
         fetchLyrics(resolvedTrack);
+
+        // Pre-populate background radio recommendations if queue has only 1 track
+        if (queueRef.current.length <= 1) {
+          DiscoveryService.getRadioTracks(
+            resolvedTrack.videoId || resolvedTrack.id,
+            resolvedTrack.title,
+            resolvedTrack.artist
+          ).then((recs) => {
+            if (recs.length > 0 && queueRef.current.length <= 1) {
+              const currentQ = queueRef.current;
+              const filtered = recs.filter((r) => !currentQ.some((e) => e.id === r.id));
+              const combined = [...currentQ, ...filtered];
+              setQueue(combined);
+              queueRef.current = combined;
+              originalQueueRef.current = combined;
+            }
+          }).catch(() => {});
+        }
 
         // Double check previous player cleanup before creating new player
         if (playerRef.current) {
@@ -340,8 +376,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const q = queueRef.current;
     const idx = queueIndexRef.current;
     if (idx > 0 && q.length > 0) {
-      setQueueIndex(idx - 1);
-      await playTrack(q[idx - 1]);
+      await playTrack(q[idx - 1], q, idx - 1);
     } else {
       if (playerRef.current) {
         await playerRef.current.seekTo(0);
@@ -360,12 +395,18 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           const j = Math.floor(Math.random() * (i + 1));
           [remaining[i], remaining[j]] = [remaining[j], remaining[i]];
         }
-        setQueue([currentTrack, ...remaining]);
+        const shuffled = [currentTrack, ...remaining];
+        setQueue(shuffled);
+        queueRef.current = shuffled;
         setQueueIndex(0);
+        queueIndexRef.current = 0;
       } else {
         setQueue(originalQueueRef.current);
+        queueRef.current = originalQueueRef.current;
         const currIdx = originalQueueRef.current.findIndex((t) => t.id === currentTrack?.id);
-        setQueueIndex(currIdx >= 0 ? currIdx : 0);
+        const resolvedIdx = currIdx >= 0 ? currIdx : 0;
+        setQueueIndex(resolvedIdx);
+        queueIndexRef.current = resolvedIdx;
       }
       return next;
     });
@@ -382,14 +423,19 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const addToQueue = useCallback((track: Track) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setQueue((prev) => [...prev, track]);
-    originalQueueRef.current = [...originalQueueRef.current, track];
+    setQueue((prev) => {
+      const next = [...prev, track];
+      queueRef.current = next;
+      originalQueueRef.current = next;
+      return next;
+    });
   }, []);
 
   const removeFromQueue = useCallback((index: number) => {
     setQueue((prev) => {
       const updated = prev.filter((_, i) => i !== index);
-      originalQueueRef.current = originalQueueRef.current.filter((_, i) => i !== index);
+      queueRef.current = updated;
+      originalQueueRef.current = updated;
       return updated;
     });
   }, []);
@@ -397,11 +443,15 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const clearQueue = useCallback(() => {
     if (currentTrack) {
       setQueue([currentTrack]);
+      queueRef.current = [currentTrack];
       setQueueIndex(0);
+      queueIndexRef.current = 0;
       originalQueueRef.current = [currentTrack];
     } else {
       setQueue([]);
+      queueRef.current = [];
       setQueueIndex(-1);
+      queueIndexRef.current = -1;
       originalQueueRef.current = [];
     }
   }, [currentTrack]);
@@ -412,7 +462,9 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setIsPlaying(false);
     setCurrentTrack(null);
     setQueue([]);
+    queueRef.current = [];
     setQueueIndex(-1);
+    queueIndexRef.current = -1;
     setPositionMillis(0);
     setDurationMillis(1);
     setLyrics(null);
