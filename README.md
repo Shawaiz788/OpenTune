@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![OpenTune Banner](https://raw.githubusercontent.com/Shawaiz788/OpenTune/main/assets/images/splash-icon.png)
+<img src="https://raw.githubusercontent.com/Shawaiz788/OpenTune/main/assets/images/OpenTune.png" alt="OpenTune Logo" width="180" style="border-radius: 24px; margin-bottom: 16px;" />
 
 **A sleek, privacy-friendly, open-source streaming and offline music player built with React Native and Expo.**
 

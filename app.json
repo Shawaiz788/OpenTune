@@ -1,16 +1,17 @@
 {
   "expo": {
-    "name": "Spotify",
-    "slug": "spotify-clone",
+    "name": "OpenTune",
+    "slug": "opentune",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "spotifyclone",
+    "icon": "./assets/images/OpenTune.png",
+    "scheme": "opentune",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#121212",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.opentune.music",
       "infoPlist": {
         "UIBackgroundModes": [
           "audio"
@@ -20,11 +21,11 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#121212",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "foregroundImage": "./assets/images/OpenTune.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "monochromeImage": "./assets/images/OpenTune.png"
       },
-      "package": "com.spotify.clone",
+      "package": "com.opentune.music",
       "permissions": [
         "WAKE_LOCK",
         "FOREGROUND_SERVICE",
@@ -35,14 +36,14 @@
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/OpenTune.png"
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
+          "image": "./assets/images/OpenTune.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#121212",

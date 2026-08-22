@@ -24,9 +24,10 @@ export const GreetingHeader: React.FC<GreetingHeaderProps> = ({
       {/* Top Header Row with Profile & Icons */}
       <View style={styles.topRow}>
         <View style={styles.profileWrapper}>
-          <View style={styles.avatar}>
-            <User size={18} color="#000000" />
-          </View>
+          <Image
+            source={require('../../../assets/images/OpenTune.png')}
+            style={styles.avatarImage}
+          />
           <Text style={styles.greetingText}>{getGreeting()}</Text>
         </View>
 
@@ -107,13 +108,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  avatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#35C759',
-    alignItems: 'center',
-    justifyContent: 'center',
+  avatarImage: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     marginRight: 10,
   },
   greetingText: {
