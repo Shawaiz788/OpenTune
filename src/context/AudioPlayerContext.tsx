@@ -12,7 +12,7 @@ import React, {
   useState,
 } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { setAudioModeAsync } from 'expo-audio';
+import { setAudioModeAsync, createAudioPlayer, AudioPlayer } from 'expo-audio';
 import YoutubePlayer, { YoutubeIframeRef } from 'react-native-youtube-iframe';
 import { DiscoveryService } from '../services/discovery';
 import { LyricsService } from '../services/lyrics';
@@ -52,6 +52,7 @@ const AudioPlayerContext = createContext<AudioPlayerContextType | null>(null);
 export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // YoutubePlayer ref — seekTo/getDuration/getCurrentTime all use injectJavaScript internally
   const ytRef = useRef<YoutubeIframeRef>(null);
+  const lockScreenPlayerRef = useRef<AudioPlayer | null>(null);
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -80,7 +81,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const positionMillisRef = useRef<number>(positionMillis);
   positionMillisRef.current = positionMillis;
 
-  // Initialize native background audio mode so playback stays active when app is minimized
+  // Initialize native background audio mode & lock screen controls
   useEffect(() => {
     setAudioModeAsync({
       playsInSilentMode: true,
@@ -90,6 +91,56 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }).catch((err) => {
       console.warn('Failed to set audio mode:', err);
     });
+
+    try {
+      if (!lockScreenPlayerRef.current) {
+        lockScreenPlayerRef.current = createAudioPlayer(null, {
+          updateInterval: 500,
+        });
+      }
+    } catch (e) {
+      console.warn('Failed to initialize lock screen audio player:', e);
+    }
+
+    return () => {
+      if (lockScreenPlayerRef.current) {
+        try {
+          lockScreenPlayerRef.current.clearLockScreenControls();
+          lockScreenPlayerRef.current.remove();
+        } catch { /* ignore */ }
+      }
+    };
+  }, []);
+
+  const syncLockScreenControls = useCallback((track: Track | null, playing: boolean) => {
+    try {
+      const player = lockScreenPlayerRef.current;
+      if (!player) return;
+      if (track) {
+        player.setActiveForLockScreen(
+          true,
+          {
+            title: track.title || 'Track',
+            artist: track.artist || 'Artist',
+            albumTitle: 'OpenTune',
+            artworkUrl: track.highResThumbnail || track.thumbnail,
+          },
+          {
+            showSeekBackward: true,
+            showSeekForward: true,
+          }
+        );
+        if (playing) {
+          try { player.play(); } catch { /* ignore */ }
+        } else {
+          try { player.pause(); } catch { /* ignore */ }
+        }
+      } else {
+        player.clearLockScreenControls();
+      }
+    } catch (err) {
+      console.warn('Lock screen sync error:', err);
+    }
   }, []);
 
   // Poll position/duration every 500ms via YoutubeIframeRef
@@ -155,9 +206,11 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       if (state === 'playing') {
         setIsPlaying(true);
         setIsBuffering(false);
+        syncLockScreenControls(currentTrackRef.current, true);
       } else if (state === 'paused') {
         setIsPlaying(false);
         setIsBuffering(false);
+        syncLockScreenControls(currentTrackRef.current, false);
       } else if (state === 'buffering') {
         setIsBuffering(true);
       } else if (state === 'ended') {
@@ -170,7 +223,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         }
       }
     },
-    [handleNextTrack]
+    [handleNextTrack, syncLockScreenControls]
   );
 
   const onPlayerReady = useCallback(() => {
@@ -185,6 +238,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setPositionMillis(0);
         isPlayingRef.current = true;
         setIsPlaying(true);
+        syncLockScreenControls(track, true);
 
         if (track.durationSec && track.durationSec > 0) {
           setDurationMillis(track.durationSec * 1000);
@@ -210,23 +264,25 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         console.warn('Error playing track:', err);
         setIsBuffering(false);
         setIsPlaying(false);
+        syncLockScreenControls(null, false);
       }
     },
-    [fetchLyrics]
+    [fetchLyrics, syncLockScreenControls]
   );
 
-  // pause/resume: just toggle the isPlaying state.
-  // The library now uses injectJavaScript for play/pause (patched), so play={isPlaying} works correctly.
+  // pause/resume: toggle isPlaying state and sync lockscreen notification
   const pause = useCallback(async () => {
     isPlayingRef.current = false;
     setIsPlaying(false);
-  }, []);
+    syncLockScreenControls(currentTrackRef.current, false);
+  }, [syncLockScreenControls]);
 
   const resume = useCallback(async () => {
     if (!currentTrackRef.current) return;
     isPlayingRef.current = true;
     setIsPlaying(true);
-  }, []);
+    syncLockScreenControls(currentTrackRef.current, true);
+  }, [syncLockScreenControls]);
 
   const togglePlayPause = useCallback(async () => {
     try {
@@ -338,7 +394,8 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setDurationMillis(1);
     setLyrics(null);
     originalQueueRef.current = [];
-  }, []);
+    syncLockScreenControls(null, false);
+  }, [syncLockScreenControls]);
 
   const activeVideoId = currentTrack?.videoId || currentTrack?.id || '';
 
