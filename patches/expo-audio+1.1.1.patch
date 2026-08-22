@@ -22,7 +22,7 @@ index 320062e..647295c 100644
      if (isActiveForLockScreen) {
        AudioControlsService.setActivePlayer(context, null)
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 04486e2..e2166d7 100644
+index 04486e2..1fefc65 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 @@ -132,20 +132,26 @@ class AudioControlsService : MediaSessionService() {
@@ -87,7 +87,17 @@ index 04486e2..e2166d7 100644
  
      session.setCustomLayout(customLayout)
    }
-@@ -339,6 +343,8 @@ class AudioControlsService : MediaSessionService() {
+@@ -222,7 +226,8 @@ class AudioControlsService : MediaSessionService() {
+     if (player != null) {
+       mediaSession?.release()
+ 
+-      val session = MediaSession.Builder(this, player.ref)
++      val forwardingPlayer = AudioForwardingPlayer(player.ref)
++      val session = MediaSession.Builder(this, forwardingPlayer)
+         .setCallback(AudioMediaSessionCallback())
+         .build()
+ 
+@@ -339,6 +344,8 @@ class AudioControlsService : MediaSessionService() {
  
      const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
      const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_REWIND"
@@ -96,6 +106,63 @@ index 04486e2..e2166d7 100644
  
      const val SEEK_INTERVAL_MS = 10000L
  
+diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioForwardingPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioForwardingPlayer.kt
+new file mode 100644
+index 0000000..35876a3
+--- /dev/null
++++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioForwardingPlayer.kt
+@@ -0,0 +1,51 @@
++package expo.modules.audio.service
++
++import androidx.annotation.OptIn
++import androidx.media3.common.ForwardingPlayer
++import androidx.media3.common.Player
++import androidx.media3.common.util.UnstableApi
++
++@OptIn(UnstableApi::class)
++class AudioForwardingPlayer(player: Player) : ForwardingPlayer(player) {
++  override fun getAvailableCommands(): Player.Commands {
++    return super.getAvailableCommands().buildUpon()
++      .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
++      .add(Player.COMMAND_SEEK_TO_NEXT)
++      .add(Player.COMMAND_SEEK_TO_PREVIOUS)
++      .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
++      .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
++      .add(Player.COMMAND_PLAY_PAUSE)
++      .build()
++  }
++
++  override fun isCommandAvailable(command: Int): Boolean {
++    return when (command) {
++      Player.COMMAND_SEEK_TO_NEXT,
++      Player.COMMAND_SEEK_TO_PREVIOUS,
++      Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
++      Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
++      Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
++      Player.COMMAND_PLAY_PAUSE -> true
++      else -> super.isCommandAvailable(command)
++    }
++  }
++
++  override fun hasNextMediaItem(): Boolean = true
++  override fun hasPreviousMediaItem(): Boolean = true
++
++  override fun seekToNext() {
++    AudioControlsService.getInstance()?.onNextPressed()
++  }
++
++  override fun seekToPrevious() {
++    AudioControlsService.getInstance()?.onPreviousPressed()
++  }
++
++  override fun seekToNextMediaItem() {
++    AudioControlsService.getInstance()?.onNextPressed()
++  }
++
++  override fun seekToPreviousMediaItem() {
++    AudioControlsService.getInstance()?.onPreviousPressed()
++  }
++}
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
 index 839aaef..d67eff0 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
