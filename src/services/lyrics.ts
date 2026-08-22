@@ -1,38 +1,95 @@
 /**
- * Lyrics Service - Synchronized and Plain Lyrics via LRCLib
+ * Lyrics Service - Synchronized and Plain Lyrics via LRCLib & Fallback Engine
  */
 import { LyricsData, LyricLine } from '../types/music';
 
 export class LyricsService {
   private static baseURL = 'https://lrclib.net/api';
+  private static userAgent = 'OpenTune/1.0.0 (https://github.com/Shawaiz788/OpenTune)';
 
-  static async getLyrics(title: string, artist: string, durationSec?: number): Promise<LyricsData> {
-    if (!title || !artist) return { success: false };
+  /**
+   * Sanitizes title and artist strings to match metadata in lyrics databases
+   */
+  static cleanTitleAndArtist(rawTitle: string, rawArtist: string): { title: string; artist: string } {
+    let title = rawTitle || '';
+    let artist = rawArtist || '';
 
-    // Clean up title (remove "Official Music Video", "(Audio)", etc.)
-    const cleanTitle = title
-      .replace(/\s*[\(\[](?:official|music|video|audio|lyrics|hd|4k|visualizer|remastered|explicit)[\)\]]/gi, '')
+    // Handle "Artist - Title" embedded patterns in YouTube titles
+    if (title.includes(' - ')) {
+      const parts = title.split(' - ');
+      if (parts.length >= 2) {
+        if (!artist || artist === 'Artist' || artist.toLowerCase() === 'various artists') {
+          artist = parts[0].trim();
+        }
+        title = parts.slice(1).join(' - ').trim();
+      }
+    }
+
+    // Strip out video tags, noise, and featured artists in brackets
+    title = title
+      .replace(/[\(\[][^\)\]]*(?:official|video|audio|lyrics|hd|4k|visualizer|remastered|explicit|version|topic|music|prod|live)[^\)\]]*[\)\]]/gi, '')
+      .replace(/[\(\[](?:feat|ft)\.?\s+[^\)\]]+[\)\]]/gi, '')
       .replace(/\s*-\s*(?:official|music|video|audio|lyrics|hd|4k|visualizer).*/gi, '')
+      .replace(/\|\s*.*$/g, '')
+      .replace(/\s+/g, ' ')
       .trim();
 
+    artist = artist
+      .replace(/ - Topic$/i, '')
+      .replace(/,.*$/, '')
+      .replace(/\s*feat\..*$/i, '')
+      .replace(/\s*ft\..*$/i, '')
+      .trim();
+
+    return { title, artist };
+  }
+
+  /**
+   * Fetches synchronized LRC and plain-text lyrics for a track
+   */
+  static async getLyrics(rawTitle: string, rawArtist: string, durationSec?: number): Promise<LyricsData> {
+    if (!rawTitle) return { success: false };
+
+    const { title, artist } = this.cleanTitleAndArtist(rawTitle, rawArtist);
+
     try {
-      let url = `${this.baseURL}/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(artist)}`;
-      if (durationSec) url += `&duration=${Math.round(durationSec)}`;
+      const headers = { 'User-Agent': this.userAgent, Accept: 'application/json' };
 
-      let response = await fetch(url);
-      let data = await response.json();
+      // 1. Try exact match by track_name & artist_name
+      let url = `${this.baseURL}/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`;
+      if (durationSec && durationSec > 0) url += `&duration=${Math.round(durationSec)}`;
 
-      // If exact match not found, try search
-      if (!data || data.statusCode === 404) {
-        const searchUrl = `${this.baseURL}/search?q=${encodeURIComponent(`${cleanTitle} ${artist}`)}`;
-        response = await fetch(searchUrl);
-        const results = await response.json();
-        if (Array.isArray(results) && results.length > 0) {
-          data = results[0];
+      let response = await fetch(url, { headers });
+      let data = response.ok ? await response.json() : null;
+
+      // 2. If exact match not found, try search by title + artist
+      if (!data || !data.syncedLyrics && !data.plainLyrics) {
+        const searchUrl = `${this.baseURL}/search?q=${encodeURIComponent(`${title} ${artist}`)}`;
+        response = await fetch(searchUrl, { headers });
+        if (response.ok) {
+          const results = await response.json();
+          if (Array.isArray(results) && results.length > 0) {
+            // Find best matching candidate with synced lyrics
+            const withSynced = results.find((r: any) => r.syncedLyrics);
+            data = withSynced || results[0];
+          }
         }
       }
 
-      if (!data || data.statusCode) {
+      // 3. If still not found, search by title only
+      if (!data || !data.syncedLyrics && !data.plainLyrics) {
+        const searchTitleUrl = `${this.baseURL}/search?track_name=${encodeURIComponent(title)}`;
+        response = await fetch(searchTitleUrl, { headers });
+        if (response.ok) {
+          const results = await response.json();
+          if (Array.isArray(results) && results.length > 0) {
+            const withSynced = results.find((r: any) => r.syncedLyrics);
+            data = withSynced || results[0];
+          }
+        }
+      }
+
+      if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
         return { success: false };
       }
 
