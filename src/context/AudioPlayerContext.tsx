@@ -53,6 +53,7 @@ const AudioPlayerContext = createContext<AudioPlayerContextType | null>(null);
 export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Native audio player reference (ExoPlayer on Android / AVPlayer on iOS)
   const playerRef = useRef<AudioPlayer | null>(null);
+  const playSessionRef = useRef<number>(0);
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -96,7 +97,9 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       if (playerRef.current) {
         try {
           playerRef.current.clearLockScreenControls();
+          playerRef.current.pause();
           playerRef.current.remove();
+          playerRef.current = null;
         } catch { /* ignore */ }
       }
     };
@@ -143,6 +146,18 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const playTrack = useCallback(
     async (track: Track, newQueue?: Track[], startIndex?: number) => {
+      // 1. Immediately increment session ID and synchronously pause/remove existing player
+      const sessionId = ++playSessionRef.current;
+
+      if (playerRef.current) {
+        try {
+          playerRef.current.pause();
+          playerRef.current.clearLockScreenControls();
+          playerRef.current.remove();
+          playerRef.current = null;
+        } catch { /* ignore */ }
+      }
+
       try {
         setIsBuffering(true);
         setPositionMillis(0);
@@ -167,13 +182,13 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           setQueueIndex(updated.length - 1);
         }
 
-        // 1. Check if track is downloaded locally on device
+        // 2. Check if track is downloaded locally on device
         let audioUri = track.localAudioUri;
         if (!audioUri) {
           audioUri = (await DownloadService.getLocalAudioUri(track.id)) || undefined;
         }
 
-        // 2. If not downloaded, resolve direct 320kbps native audio stream URL
+        // 3. If not downloaded, resolve direct 320kbps native audio stream URL
         if (!audioUri) {
           const streamInfo = await StreamingService.getAudioStream(
             track.title,
@@ -183,6 +198,11 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           if (streamInfo?.url) {
             audioUri = streamInfo.url;
           }
+        }
+
+        // Check if a newer song was clicked while resolving this one
+        if (sessionId !== playSessionRef.current) {
+          return;
         }
 
         if (!audioUri) {
@@ -198,11 +218,13 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         StorageService.addToRecentlyPlayed(resolvedTrack);
         fetchLyrics(resolvedTrack);
 
-        // 3. Clean up previous player instance
+        // Double check previous player cleanup before creating new player
         if (playerRef.current) {
           try {
+            playerRef.current.pause();
             playerRef.current.clearLockScreenControls();
             playerRef.current.remove();
+            playerRef.current = null;
           } catch { /* ignore */ }
         }
 
@@ -210,7 +232,18 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         const player = createAudioPlayer({ uri: audioUri }, { updateInterval: 500 });
         playerRef.current = player;
 
-        player.addListener('playbackStatusUpdate', (status) => {
+        player.addListener('playbackStatusUpdate', (status: any) => {
+          if (sessionId !== playSessionRef.current) return;
+
+          if (status.action === 'next' || status.userAction === 'next') {
+            handleNextTrack();
+            return;
+          }
+          if (status.action === 'prev' || status.userAction === 'prev') {
+            playPrevious();
+            return;
+          }
+
           if (status.currentTime !== undefined && status.currentTime >= 0) {
             setPositionMillis(Math.floor(status.currentTime * 1000));
           }
@@ -238,16 +271,14 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             artist: resolvedTrack.artist || 'Artist',
             albumTitle: resolvedTrack.album || 'OpenTune',
             artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
-          },
-          {
-            showSeekBackward: true,
-            showSeekForward: true,
           }
         );
       } catch (err) {
-        console.warn('Error playing track:', err);
-        setIsBuffering(false);
-        setIsPlaying(false);
+        if (sessionId === playSessionRef.current) {
+          console.warn('Error playing track:', err);
+          setIsBuffering(false);
+          setIsPlaying(false);
+        }
       }
     },
     [fetchLyrics, handleNextTrack]
@@ -376,6 +407,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, [currentTrack]);
 
   const stopTrack = useCallback(() => {
+    playSessionRef.current++;
     isPlayingRef.current = false;
     setIsPlaying(false);
     setCurrentTrack(null);
@@ -390,6 +422,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         playerRef.current.clearLockScreenControls();
         playerRef.current.pause();
         playerRef.current.remove();
+        playerRef.current = null;
       } catch { /* ignore */ }
     }
   }, []);
