@@ -1,0 +1,233 @@
+/**
+ * YouTube Music response parsers for React Native
+ */
+import { Track, Artist, Album, Playlist } from '../types/music';
+
+export function parseSearchResults(data: any): { results: any[]; continuationToken: string | null } {
+  const results: any[] = [];
+  let continuationToken: string | null = null;
+
+  // Handle continuation responses
+  const actions = data?.onResponseReceivedCommands || [];
+  for (const action of actions) {
+    const items = action?.appendContinuationItemsAction?.continuationItems || [];
+    for (const entry of items) {
+      if (entry.musicShelfRenderer || entry.musicShelfContinuation) {
+        const shelf = entry.musicShelfRenderer || entry.musicShelfContinuation;
+        for (const item of (shelf.contents || [])) {
+          const parsed = parseMusicItem(item.musicResponsiveListItemRenderer);
+          if (parsed) results.push(parsed);
+        }
+        continuationToken = shelf.continuations?.[0]?.nextContinuationData?.continuation || continuationToken;
+      }
+      if (entry.continuationItemRenderer) {
+        continuationToken = entry.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token || continuationToken;
+      }
+    }
+  }
+
+  // Handle initial results
+  if (results.length === 0) {
+    const sections = data?.contents?.tabbedSearchResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || [];
+    for (const section of sections) {
+      if (section.musicCardShelfRenderer) {
+        const topResult = parseTopResultCard(section.musicCardShelfRenderer);
+        if (topResult) results.push(topResult);
+      }
+      if (section.musicShelfRenderer) {
+        for (const item of (section.musicShelfRenderer.contents || [])) {
+          const parsed = parseMusicItem(item.musicResponsiveListItemRenderer);
+          if (parsed) results.push(parsed);
+        }
+        continuationToken = section.musicShelfRenderer.continuations?.[0]?.nextContinuationData?.continuation || continuationToken;
+      }
+    }
+  }
+
+  return { results, continuationToken };
+}
+
+export function parseTopResultCard(card: any): any {
+  if (!card) return null;
+
+  const title = card.title?.runs?.[0]?.text;
+  const subtitleRuns = card.subtitle?.runs || [];
+  const thumbnail = card.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.slice(-1)[0]?.url ||
+                    card.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.[0]?.url;
+  const videoId = card.onTap?.watchEndpoint?.videoId || card.buttons?.[0]?.buttonRenderer?.command?.watchEndpoint?.videoId;
+  const browseId = card.onTap?.browseEndpoint?.browseId;
+
+  const subtitleText = subtitleRuns.map((r: any) => r.text).join('');
+  let resultType = 'song';
+  const lower = subtitleText.toLowerCase();
+  if (lower.includes('video') || lower.includes('vidéo')) resultType = 'video';
+  else if (lower.includes('artist') || lower.includes('artiste')) resultType = 'artist';
+  else if (lower.includes('album')) resultType = 'album';
+  else if (lower.includes('playlist')) resultType = 'playlist';
+
+  const artistRun = subtitleRuns.find((r: any) =>
+    r.navigationEndpoint?.browseEndpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType === 'MUSIC_PAGE_TYPE_ARTIST'
+  );
+  const artistName = artistRun?.text || subtitleRuns[0]?.text || '';
+  const artistId = artistRun?.navigationEndpoint?.browseEndpoint?.browseId;
+
+  if (resultType === 'artist') {
+    return {
+      type: 'artist',
+      id: browseId || '',
+      browseId,
+      name: title,
+      thumbnail: cleanThumbnail(thumbnail),
+    };
+  }
+
+  if (resultType === 'album') {
+    return {
+      type: 'album',
+      id: browseId || '',
+      browseId,
+      title,
+      artist: artistName,
+      thumbnail: cleanThumbnail(thumbnail),
+    };
+  }
+
+  if (resultType === 'playlist') {
+    return {
+      type: 'playlist',
+      id: browseId?.replace(/^VL/, '') || '',
+      playlistId: browseId?.replace(/^VL/, ''),
+      title,
+      author: artistName,
+      thumbnail: cleanThumbnail(thumbnail),
+    };
+  }
+
+  return {
+    type: 'song',
+    id: videoId || browseId || '',
+    videoId,
+    title,
+    artist: artistName,
+    artistId,
+    thumbnail: cleanThumbnail(thumbnail),
+    highResThumbnail: cleanThumbnail(thumbnail, true),
+    resultType: 'song',
+  };
+}
+
+export function parseSuggestions(data: any): string[] {
+  const suggestions: string[] = [];
+  const contents = data?.contents?.[0]?.searchSuggestionsSectionRenderer?.contents || data?.contents || [];
+  for (const content of contents) {
+    const runs = content?.searchSuggestionRenderer?.suggestion?.runs || [];
+    const text = runs.map((r: any) => r.text).join('');
+    if (text) suggestions.push(text);
+  }
+  return suggestions;
+}
+
+export function parseMusicItem(item: any): Track | Artist | Album | null {
+  if (!item) return null;
+
+  const title = item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]?.text;
+  const rawThumbnail = item.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.slice(-1)[0]?.url ||
+                       item.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.[0]?.url;
+  const thumbnail = cleanThumbnail(rawThumbnail);
+  const highResThumbnail = cleanThumbnail(rawThumbnail, true);
+
+  const videoId = item.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
+    ?.playNavigationEndpoint?.watchEndpoint?.videoId ||
+    item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]?.navigationEndpoint?.watchEndpoint?.videoId;
+
+  const browseId = item.navigationEndpoint?.browseEndpoint?.browseId ||
+    item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId;
+
+  const subtitleRuns = item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
+  const artistRun = subtitleRuns.find((r: any) =>
+    r.navigationEndpoint?.browseEndpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType === 'MUSIC_PAGE_TYPE_ARTIST'
+  );
+  const artistName = artistRun?.text || subtitleRuns[0]?.text || '';
+  const artistId = artistRun?.navigationEndpoint?.browseEndpoint?.browseId;
+
+  const albumRun = subtitleRuns.find((r: any) =>
+    r.navigationEndpoint?.browseEndpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType === 'MUSIC_PAGE_TYPE_ALBUM'
+  );
+  const albumTitle = albumRun?.text;
+  const albumId = albumRun?.navigationEndpoint?.browseEndpoint?.browseId;
+
+  const duration = item.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs?.[0]?.text;
+
+  // Duration in seconds parser
+  let durationSec = 0;
+  if (duration) {
+    const parts = duration.split(':').map((p: string) => parseInt(p, 10) || 0);
+    if (parts.length === 2) durationSec = parts[0] * 60 + parts[1];
+    else if (parts.length === 3) durationSec = parts[0] * 3600 + parts[1] * 60 + parts[2];
+  }
+
+  if (browseId?.startsWith('UC') && !videoId) {
+    return {
+      id: browseId,
+      browseId,
+      name: title || '',
+      thumbnail,
+    } as Artist;
+  }
+
+  if (browseId?.startsWith('MPRE') && !videoId) {
+    return {
+      id: browseId,
+      browseId,
+      title: title || '',
+      artist: artistName,
+      thumbnail,
+    } as Album;
+  }
+
+  if (!title) return null;
+
+  return {
+    id: videoId || browseId || Math.random().toString(),
+    videoId: videoId || undefined,
+    title,
+    artist: artistName,
+    artistId,
+    album: albumTitle,
+    albumId,
+    duration,
+    durationSec,
+    thumbnail,
+    highResThumbnail,
+  } as Track;
+}
+
+export function parseTwoRowItem(item: any): any {
+  if (!item) return null;
+  const rawThumbnail = item.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails?.slice(-1)[0]?.url ||
+                       item.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails?.[0]?.url;
+  const thumbnail = cleanThumbnail(rawThumbnail);
+  const highResThumbnail = cleanThumbnail(rawThumbnail, true);
+
+  return {
+    title: item.title?.runs?.[0]?.text || '',
+    subtitle: item.subtitle?.runs?.map((r: any) => r.text).join('') || '',
+    thumbnail,
+    highResThumbnail,
+    videoId: item.navigationEndpoint?.watchEndpoint?.videoId,
+    browseId: item.navigationEndpoint?.browseEndpoint?.browseId,
+    playlistId: item.navigationEndpoint?.watchEndpoint?.playlistId || item.navigationEndpoint?.browseEndpoint?.browseId?.replace(/^VL/, ''),
+  };
+}
+
+export function cleanThumbnail(url?: string, highRes = false): string {
+  if (!url) return '';
+  let cleaned = url.replace(/^\/\//, 'https://');
+  if (highRes) {
+    cleaned = cleaned.replace(/=w\d+-h\d+[^=]*/, '=w800-h800-l90-rj');
+    cleaned = cleaned.replace(/=s\d+[^=]*/, '=s800');
+  } else {
+    cleaned = cleaned.replace(/=w\d+-h\d+[^=]*/, '=w300-h300-l90-rj');
+  }
+  return cleaned;
+}
