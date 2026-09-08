@@ -107,7 +107,8 @@ export class DownloadService {
     const streamInfo = await StreamingService.getAudioStream(
       track.title,
       track.artist,
-      track.videoId || track.id
+      track.videoId || track.id,
+      track.durationSec
     );
     if (!streamInfo?.url) {
       throw new Error('Unable to resolve audio stream for download');

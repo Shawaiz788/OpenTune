@@ -12,6 +12,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { View, StyleSheet } from 'react-native';
+import YoutubePlayer, { YoutubeIframeRef } from 'react-native-youtube-iframe';
 import { setAudioModeAsync, createAudioPlayer, AudioPlayer } from 'expo-audio';
 import { DiscoveryService } from '../services/discovery';
 import { DownloadService } from '../services/download';
@@ -53,6 +55,9 @@ const AudioPlayerContext = createContext<AudioPlayerContextType | null>(null);
 export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Native audio player reference (ExoPlayer on Android / AVPlayer on iOS)
   const playerRef = useRef<AudioPlayer | null>(null);
+  // YouTube player ref for tracks not on Saavn CDN (e.g. YouTube-exclusive songs like "Pal Pal")
+  const ytRef = useRef<YoutubeIframeRef>(null);
+  const activePlayerType = useRef<'native' | 'youtube' | null>(null);
   const playSessionRef = useRef<number>(0);
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
@@ -66,6 +71,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [lyrics, setLyrics] = useState<LyricsData | null>(null);
   const [isLoadingLyrics, setIsLoadingLyrics] = useState<boolean>(false);
+  const [activeVideoId, setActiveVideoId] = useState<string>('');
 
   // Sync refs
   const originalQueueRef = useRef<Track[]>([]);
@@ -104,6 +110,30 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
     };
   }, []);
+
+  // Poll playback progress when running in YouTube player fallback mode
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | null = null;
+    if (activePlayerType.current === 'youtube' && isPlaying) {
+      interval = setInterval(async () => {
+        try {
+          if (ytRef.current) {
+            const cur = await ytRef.current.getCurrentTime();
+            const dur = await ytRef.current.getDuration();
+            if (cur !== undefined && cur >= 0) {
+              setPositionMillis(Math.floor(cur * 1000));
+            }
+            if (dur !== undefined && dur > 0) {
+              setDurationMillis(Math.floor(dur * 1000));
+            }
+          }
+        } catch { /* ignore */ }
+      }, 500);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [isPlaying, activeVideoId]);
 
   const fetchLyrics = useCallback(async (track: Track) => {
     setIsLoadingLyrics(true);
@@ -206,12 +236,13 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           audioUri = (await DownloadService.getLocalAudioUri(track.id)) || undefined;
         }
 
-        // 3. If not downloaded, resolve direct 320kbps native audio stream URL
+        // 3. If not downloaded, resolve verified 320kbps native audio stream URL
         if (!audioUri) {
           const streamInfo = await StreamingService.getAudioStream(
             track.title,
             track.artist,
-            track.videoId || track.id
+            track.videoId || track.id,
+            track.durationSec
           );
           if (streamInfo?.url) {
             audioUri = streamInfo.url;
@@ -223,13 +254,9 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           return;
         }
 
-        if (!audioUri) {
-          throw new Error('Unable to resolve audio stream for track');
-        }
-
         const resolvedTrack: Track = {
           ...track,
-          localAudioUri: audioUri.startsWith('file://') ? audioUri : undefined,
+          localAudioUri: audioUri && audioUri.startsWith('file://') ? audioUri : undefined,
         };
         setCurrentTrack(resolvedTrack);
 
@@ -254,68 +281,86 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           }).catch(() => {});
         }
 
-        // Double check previous player cleanup before creating new player
-        if (playerRef.current) {
-          try {
-            playerRef.current.pause();
-            playerRef.current.clearLockScreenControls();
-            playerRef.current.remove();
-            playerRef.current = null;
-          } catch { /* ignore */ }
-        }
+        if (audioUri) {
+          // 4. Native expo-audio playback (320kbps CDN or local downloaded file)
+          activePlayerType.current = 'native';
+          setActiveVideoId('');
 
-        // 4. Create and start native expo-audio Player (100% Native Background Playback)
-        const player = createAudioPlayer({ uri: audioUri }, { updateInterval: 500 });
-        playerRef.current = player;
-
-        player.addListener('playbackStatusUpdate', (status: any) => {
-          if (sessionId !== playSessionRef.current) return;
-
-          if (status.action === 'next' || status.userAction === 'next') {
-            handleNextTrack();
-            return;
-          }
-          if (status.action === 'prev' || status.userAction === 'prev') {
-            playPrevious();
-            return;
+          if (playerRef.current) {
+            try {
+              playerRef.current.pause();
+              playerRef.current.clearLockScreenControls();
+              playerRef.current.remove();
+              playerRef.current = null;
+            } catch { /* ignore */ }
           }
 
-          if (status.currentTime !== undefined && status.currentTime >= 0) {
-            setPositionMillis(Math.floor(status.currentTime * 1000));
-          }
-          if (status.duration !== undefined && status.duration > 0) {
-            setDurationMillis(Math.floor(status.duration * 1000));
-          }
-          setIsPlaying(status.playing);
-          setIsBuffering(status.isBuffering);
+          const player = createAudioPlayer({ uri: audioUri }, { updateInterval: 500 });
+          playerRef.current = player;
 
-          if (status.didJustFinish) {
-            if (repeatModeRef.current === 'one') {
-              player.seekTo(0);
-              player.play();
-            } else {
+          player.addListener('playbackStatusUpdate', (status: any) => {
+            if (sessionId !== playSessionRef.current) return;
+
+            if (status.action === 'next' || status.userAction === 'next') {
               handleNextTrack();
+              return;
             }
-          }
-        });
+            if (status.action === 'prev' || status.userAction === 'prev') {
+              playPrevious();
+              return;
+            }
 
-        player.play();
-        try {
-          player.setActiveForLockScreen(
-            true,
-            {
-              title: resolvedTrack.title || 'Track',
-              artist: resolvedTrack.artist || 'Artist',
-              albumTitle: resolvedTrack.album || 'OpenTune',
-              artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
-            },
-            {
-              showSeekBackward: true,
-              showSeekForward: true,
+            if (status.currentTime !== undefined && status.currentTime >= 0) {
+              setPositionMillis(Math.floor(status.currentTime * 1000));
             }
-          );
-        } catch (lockScreenErr) {
-          console.warn('Lock screen registration warning:', lockScreenErr);
+            if (status.duration !== undefined && status.duration > 0) {
+              setDurationMillis(Math.floor(status.duration * 1000));
+            }
+            setIsPlaying(status.playing);
+            setIsBuffering(status.isBuffering);
+
+            if (status.didJustFinish) {
+              if (repeatModeRef.current === 'one') {
+                player.seekTo(0);
+                player.play();
+              } else {
+                handleNextTrack();
+              }
+            }
+          });
+
+          player.play();
+          try {
+            player.setActiveForLockScreen(
+              true,
+              {
+                title: resolvedTrack.title || 'Track',
+                artist: resolvedTrack.artist || 'Artist',
+                albumTitle: resolvedTrack.album || 'OpenTune',
+                artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
+              },
+              {
+                showSeekBackward: true,
+                showSeekForward: true,
+              }
+            );
+          } catch (lockScreenErr) {
+            console.warn('Lock screen registration warning:', lockScreenErr);
+          }
+        } else {
+          // 5. Fallback to YouTube engine for YouTube-exclusive songs (like "Pal Pal")
+          activePlayerType.current = 'youtube';
+          if (playerRef.current) {
+            try {
+              playerRef.current.pause();
+              playerRef.current.clearLockScreenControls();
+              playerRef.current.remove();
+              playerRef.current = null;
+            } catch { /* ignore */ }
+          }
+          const vid = resolvedTrack.videoId || resolvedTrack.id;
+          setActiveVideoId(vid);
+          setIsBuffering(true);
         }
       } catch (err) {
         if (sessionId === playSessionRef.current) {
@@ -327,6 +372,38 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     },
     [fetchLyrics, handleNextTrack]
   );
+
+  const onPlayerStateChange = useCallback(
+    async (state: string) => {
+      if (activePlayerType.current !== 'youtube') return;
+
+      if (state === 'playing') {
+        setIsPlaying(true);
+        setIsBuffering(false);
+      } else if (state === 'paused') {
+        setIsPlaying(false);
+        setIsBuffering(false);
+      } else if (state === 'buffering') {
+        setIsBuffering(true);
+      } else if (state === 'ended') {
+        setIsBuffering(false);
+        if (repeatModeRef.current === 'one') {
+          if (ytRef.current) {
+            try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ }
+          }
+        } else {
+          await handleNextTrack();
+        }
+      }
+    },
+    [handleNextTrack]
+  );
+
+  const onPlayerReady = useCallback(() => {
+    if (activePlayerType.current === 'youtube') {
+      setIsBuffering(false);
+    }
+  }, []);
 
   const pause = useCallback(async () => {
     isPlayingRef.current = false;
@@ -365,6 +442,11 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (playerRef.current) {
       await playerRef.current.seekTo(seconds);
     }
+    if (activePlayerType.current === 'youtube' && ytRef.current) {
+      try {
+        await ytRef.current.seekTo(seconds, true);
+      } catch { /* ignore */ }
+    }
   }, []);
 
   const playNext = useCallback(async () => {
@@ -378,6 +460,9 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       if (playerRef.current) {
         await playerRef.current.seekTo(0);
       }
+      if (activePlayerType.current === 'youtube' && ytRef.current) {
+        try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ }
+      }
       setPositionMillis(0);
       return;
     }
@@ -388,6 +473,9 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } else {
       if (playerRef.current) {
         await playerRef.current.seekTo(0);
+      }
+      if (activePlayerType.current === 'youtube' && ytRef.current) {
+        try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ }
       }
       setPositionMillis(0);
     }
@@ -466,6 +554,8 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const stopTrack = useCallback(() => {
     playSessionRef.current++;
+    activePlayerType.current = null;
+    setActiveVideoId('');
     isPlayingRef.current = false;
     setIsPlaying(false);
     setCurrentTrack(null);
@@ -518,9 +608,52 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }}
     >
       {children}
+
+      {/* Embedded YouTube Engine for tracks not on Saavn CDN (e.g. YouTube-exclusive songs like "Pal Pal") */}
+      {activeVideoId ? (
+        <View style={styles.hiddenPlayer} pointerEvents="none">
+          <YoutubePlayer
+            ref={ytRef}
+            height={1}
+            width={1}
+            play={isPlaying}
+            videoId={activeVideoId}
+            onReady={onPlayerReady}
+            onChangeState={onPlayerStateChange}
+            initialPlayerParams={{
+              controls: false,
+              modestbranding: true,
+              preventFullScreen: true,
+              showClosedCaptions: false,
+              playsinline: true,
+            }}
+            webViewProps={{
+              allowsInlineMediaPlayback: true,
+              mediaPlaybackRequiresUserAction: false,
+              androidLayerType: 'hardware',
+              javaScriptEnabled: true,
+              domStorageEnabled: true,
+              allowsBackgroundMediaPlayback: true,
+              automaticallyAdjustContentInsets: false,
+            }}
+          />
+        </View>
+      ) : null}
     </AudioPlayerContext.Provider>
   );
 };
+
+const styles = StyleSheet.create({
+  hiddenPlayer: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 1,
+    height: 1,
+    opacity: 0.001,
+    zIndex: -9999,
+  },
+});
 
 export const useAudioPlayer = () => {
   const context = useContext(AudioPlayerContext);
