@@ -193,6 +193,8 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
 
       try {
+        // Immediately update current track for 0ms instant feedback in MiniPlayer & lists
+        setCurrentTrack(track);
         setIsBuffering(true);
         setPositionMillis(0);
         isPlayingRef.current = true;

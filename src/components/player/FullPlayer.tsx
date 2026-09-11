@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,10 @@ import {
   Image,
   Dimensions,
   StatusBar,
+  Animated,
+  PanResponder,
+  BackHandler,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -30,7 +34,6 @@ import {
   ArrowDownToLine,
   Check,
 } from 'lucide-react-native';
-import { ActivityIndicator } from 'react-native';
 import Colors from '../../constants/Colors';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { useLibrary } from '../../context/LibraryContext';
@@ -39,7 +42,7 @@ import { SyncedLyrics } from './SyncedLyrics';
 import { QueueView } from './QueueView';
 import { TrackOptionsSheet } from '../common/TrackOptionsSheet';
 
-const { width } = Dimensions.get('window');
+const { width, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const ARTWORK_SIZE = width - 64;
 
 export const FullPlayer: React.FC = () => {
@@ -67,6 +70,89 @@ export const FullPlayer: React.FC = () => {
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubValue, setScrubValue] = useState(0);
   const [showOptions, setShowOptions] = useState(false);
+
+  const translateY = useRef(new Animated.Value(0)).current;
+  const isClosingRef = useRef(false);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const isScrubbingRef = useRef(isScrubbing);
+  isScrubbingRef.current = isScrubbing;
+
+  const handleClose = useCallback(() => {
+    if (isClosingRef.current) return;
+    isClosingRef.current = true;
+    Animated.timing(translateY, {
+      toValue: SCREEN_HEIGHT,
+      duration: 220,
+      useNativeDriver: true,
+    }).start(() => {
+      router.back();
+    });
+  }, [router, translateY]);
+
+  useEffect(() => {
+    const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleClose();
+      return true;
+    });
+    return () => backHandler.remove();
+  }, [handleClose]);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, gestureState) => {
+        // Do not intercept when scrubbing the progress slider
+        if (isScrubbingRef.current) return false;
+
+        // Downward vertical swipe check: vertical movement must clearly dominate horizontal
+        const isSwipeDown =
+          gestureState.dy > 10 &&
+          gestureState.dy > Math.abs(gestureState.dx) * 1.5;
+        if (!isSwipeDown) return false;
+
+        // On main player view, swiping down anywhere collapses
+        if (activeTabRef.current === 'player') return true;
+
+        // On lyrics or queue view, allow swipe down only from the top header / drag handle area
+        return gestureState.y0 < 150;
+      },
+      onPanResponderMove: (_, gestureState) => {
+        if (gestureState.dy > 0) {
+          translateY.setValue(gestureState.dy);
+        } else {
+          translateY.setValue(0);
+        }
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        // Collapse if dragged down past 120px or flicked down with velocity
+        if (gestureState.dy > 120 || gestureState.vy > 0.5) {
+          handleClose();
+        } else {
+          Animated.spring(translateY, {
+            toValue: 0,
+            tension: 70,
+            friction: 12,
+            useNativeDriver: true,
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(translateY, {
+          toValue: 0,
+          tension: 70,
+          friction: 12,
+          useNativeDriver: true,
+        }).start();
+      },
+    })
+  ).current;
+
+  const backdropOpacity = translateY.interpolate({
+    inputRange: [0, SCREEN_HEIGHT * 0.6],
+    outputRange: [1, 0],
+    extrapolate: 'clamp',
+  });
 
   if (!currentTrack) {
     return (
@@ -118,18 +204,38 @@ export const FullPlayer: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <StatusBar barStyle="light-content" />
+    <View style={styles.outerContainer}>
+      <Animated.View
+        style={[styles.backdrop, { opacity: backdropOpacity }]}
+        pointerEvents="none"
+      />
 
-      {/* Top Bar */}
-      <View style={styles.topBar}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.topIconBtn}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <ChevronDown size={28} color={Colors.text} />
-        </TouchableOpacity>
+      <Animated.View
+        style={[
+          styles.sheet,
+          {
+            transform: [{ translateY }],
+          },
+        ]}
+        {...panResponder.panHandlers}
+      >
+        <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+          <StatusBar barStyle="light-content" />
+
+          {/* Drag Indicator Pill (Spotify style) */}
+          <View style={styles.dragIndicatorContainer}>
+            <View style={styles.dragIndicator} />
+          </View>
+
+          {/* Top Bar */}
+          <View style={styles.topBar}>
+            <TouchableOpacity
+              onPress={handleClose}
+              style={styles.topIconBtn}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <ChevronDown size={28} color={Colors.text} />
+            </TouchableOpacity>
 
         <View style={styles.topHeaderTitleWrapper}>
           <Text style={styles.topSubhead}>PLAYING FROM SEARCH</Text>
@@ -329,7 +435,9 @@ export const FullPlayer: React.FC = () => {
               onPress={togglePlayPause}
               activeOpacity={0.8}
             >
-              {isPlaying ? (
+              {isBuffering ? (
+                <ActivityIndicator size="small" color="#000000" />
+              ) : isPlaying ? (
                 <Pause size={30} color="#000000" fill="#000000" />
               ) : (
                 <Play
@@ -405,11 +513,39 @@ export const FullPlayer: React.FC = () => {
         visible={showOptions}
         onClose={() => setShowOptions(false)}
       />
-    </SafeAreaView>
+        </SafeAreaView>
+      </Animated.View>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  outerContainer: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+  },
+  sheet: {
+    flex: 1,
+    backgroundColor: '#121212',
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    overflow: 'hidden',
+  },
+  dragIndicatorContainer: {
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  dragIndicator: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.35)',
+  },
   container: {
     flex: 1,
     backgroundColor: '#121212',

@@ -64,7 +64,7 @@ export const SyncedLyrics: React.FC = () => {
       <View style={styles.centerContainer}>
         <Text style={styles.emptyTitle}>Lyrics not available</Text>
         <Text style={styles.emptySubtitle}>
-          We couldn't find lyrics for this track
+          We couldn&apos;t find lyrics for this track
         </Text>
         <TouchableOpacity
           onPress={() => fetchLyricsForCurrentTrack()}

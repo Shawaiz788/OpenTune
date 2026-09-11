@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { Heart, Music2, Pause, Play, SkipForward, X } from 'lucide-react-native';
 import React from 'react';
 import {
-  Dimensions,
+  ActivityIndicator,
   Image,
   StyleSheet,
   Text,
@@ -13,11 +13,9 @@ import Colors from '../../constants/Colors';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { useLibrary } from '../../context/LibraryContext';
 
-const { width } = Dimensions.get('window');
-
 export const MiniPlayer: React.FC = () => {
   const router = useRouter();
-  const { currentTrack, isPlaying, positionMillis, durationMillis, togglePlayPause, playNext, stopTrack } =
+  const { currentTrack, isPlaying, isBuffering, positionMillis, durationMillis, togglePlayPause, playNext, stopTrack } =
     useAudioPlayer();
   const { isLiked, toggleLike } = useLibrary();
 
@@ -81,7 +79,9 @@ export const MiniPlayer: React.FC = () => {
           onPress={togglePlayPause}
           hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
         >
-          {isPlaying ? (
+          {isBuffering ? (
+            <ActivityIndicator size="small" color={Colors.primary} />
+          ) : isPlaying ? (
             <Pause size={22} color={Colors.text} fill={Colors.text} />
           ) : (
             <Play
