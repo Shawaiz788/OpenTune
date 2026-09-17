@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, MoreVertical, Check, Plus, Shuffle } from 'lucide-react-native';
 import Colors from '../../src/constants/Colors';
 import { PlayButton } from '../../src/components/common/PlayButton';
@@ -29,32 +30,24 @@ export default function ArtistScreen() {
   const { id } = useLocalSearchParams();
   const { playTrack, currentTrack, isPlaying, togglePlayPause, toggleShuffle } = useAudioPlayer();
 
-  const [artist, setArtist] = useState<Artist | null>(null);
-  const [lastfmInfo, setLastfmInfo] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
   const [isFollowing, setIsFollowing] = useState(false);
   const [selectedTrackForOptions, setSelectedTrackForOptions] = useState<Track | null>(null);
 
-  useEffect(() => {
-    async function loadArtistData() {
-      if (!id) return;
-      setLoading(true);
-      try {
-        const data = await ytmusic.getArtist(id as string);
-        setArtist(data);
-
-        if (data?.name) {
-          const lfm = await LastFMService.getArtistInfo(data.name);
-          setLastfmInfo(lfm);
-        }
-      } catch (err) {
-        console.warn('Failed to load artist:', err);
-      } finally {
-        setLoading(false);
+  const { data: artistData, isLoading: loading } = useQuery({
+    queryKey: ['artist', id],
+    queryFn: async () => {
+      const data = await ytmusic.getArtist(id as string);
+      let lfm = null;
+      if (data?.name) {
+        lfm = await LastFMService.getArtistInfo(data.name);
       }
-    }
-    loadArtistData();
-  }, [id]);
+      return { artist: data, lastfmInfo: lfm };
+    },
+    enabled: !!id,
+  });
+
+  const artist = artistData?.artist || null;
+  const lastfmInfo = artistData?.lastfmInfo || null;
 
   if (loading) {
     return (

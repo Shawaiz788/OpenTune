@@ -2,8 +2,8 @@
  * Offline Music Download & Management Service
  * Downloads audio streams to local filesystem using expo-file-system
  */
-import * as FileSystem from 'expo-file-system/legacy';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Track } from '../types/music';
 import { StreamingService } from './streaming';
 
@@ -103,14 +103,14 @@ export class DownloadService {
     const localAudioUri = `${DOWNLOAD_DIR}${safeId}.mp3`;
     const localThumbnailUri = `${DOWNLOAD_DIR}${safeId}.jpg`;
 
-    // 1. Resolve audio stream URL
-    const streamInfo = await StreamingService.getAudioStream(
+    // 1. Resolve audio stream URL (0ms cache hit if played or previously resolved)
+    const streamUrl = await StreamingService.getDownloadStream(
       track.title,
       track.artist,
       track.videoId || track.id,
       track.durationSec
     );
-    if (!streamInfo?.url) {
+    if (!streamUrl) {
       throw new Error('Unable to resolve audio stream for download');
     }
 
@@ -125,7 +125,7 @@ export class DownloadService {
       }
 
       const downloadResumable = FileSystem.createDownloadResumable(
-        streamInfo.url,
+        streamUrl,
         localAudioUri,
         {
           headers: {

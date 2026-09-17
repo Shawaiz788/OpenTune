@@ -2,6 +2,7 @@
  * Lyrics Service - Synchronized and Plain Lyrics via LRCLib, Lyrics.ovh & Saavn Engine
  */
 import { LyricsData, LyricLine } from '../types/music';
+import { ApiCache } from './cache';
 
 export class LyricsService {
   private static baseURL = 'https://lrclib.net/api';
@@ -51,6 +52,13 @@ export class LyricsService {
     if (!rawTitle) return { success: false };
 
     const { title, artist } = this.cleanTitleAndArtist(rawTitle, rawArtist);
+    const cacheKey = `${title}_${artist}`;
+
+    // Instant cache check
+    const cached = await ApiCache.getLyrics(cacheKey);
+    if (cached) {
+      return cached;
+    }
 
     try {
       const headers = { 'User-Agent': this.userAgent, Accept: 'application/json' };
@@ -90,7 +98,7 @@ export class LyricsService {
 
       if (data && (data.syncedLyrics || data.plainLyrics)) {
         const syncedLyrics = data.syncedLyrics ? this.parseLRC(data.syncedLyrics) : undefined;
-        return {
+        const result: LyricsData = {
           success: true,
           trackName: data.trackName || title,
           artistName: data.artistName || artist,
@@ -98,6 +106,8 @@ export class LyricsService {
           syncedLyrics,
           rawSynced: data.syncedLyrics || undefined,
         };
+        ApiCache.setLyrics(cacheKey, result).catch(() => {});
+        return result;
       }
 
       // 4. Fallback: Try Lyrics.ovh API for plain-text lyrics
@@ -107,12 +117,14 @@ export class LyricsService {
         if (ovhRes.ok) {
           const ovhData = await ovhRes.json();
           if (ovhData.lyrics) {
-            return {
+            const result: LyricsData = {
               success: true,
               trackName: title,
               artistName: artist,
               plainLyrics: ovhData.lyrics,
             };
+            ApiCache.setLyrics(cacheKey, result).catch(() => {});
+            return result;
           }
         }
       } catch {
@@ -132,12 +144,14 @@ export class LyricsService {
               if (lJson.data?.lyrics) {
                 // Strip out HTML tags if present
                 const cleanPlain = lJson.data.lyrics.replace(/<br\s*[\/]?>/gi, '\n').replace(/<[^>]*>/g, '');
-                return {
+                const result: LyricsData = {
                   success: true,
                   trackName: title,
                   artistName: artist,
                   plainLyrics: cleanPlain,
                 };
+                ApiCache.setLyrics(cacheKey, result).catch(() => {});
+                return result;
               }
             }
           }

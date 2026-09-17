@@ -6,6 +6,8 @@ import 'react-native-reanimated';
 import { AudioPlayerProvider } from '../src/context/AudioPlayerContext';
 import { LibraryProvider } from '../src/context/LibraryContext';
 import { DownloadProvider } from '../src/context/DownloadContext';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from '../src/lib/queryClient';
 import Colors from '../src/constants/Colors';
 
 const SpotifyTheme = {
@@ -26,10 +28,11 @@ export const unstable_settings = {
 
 export default function RootLayout() {
   return (
-    <ThemeProvider value={SpotifyTheme}>
-      <AudioPlayerProvider>
-        <LibraryProvider>
-          <DownloadProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider value={SpotifyTheme}>
+        <AudioPlayerProvider>
+          <LibraryProvider>
+            <DownloadProvider>
             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.background } }}>
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen
@@ -62,5 +65,6 @@ export default function RootLayout() {
         </LibraryProvider>
       </AudioPlayerProvider>
     </ThemeProvider>
+    </QueryClientProvider>
   );
 }

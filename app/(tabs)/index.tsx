@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   ScrollView,
@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import Colors from '../../src/constants/Colors';
 import { GreetingHeader } from '../../src/components/home/GreetingHeader';
 import { QuickPicksGrid } from '../../src/components/home/QuickPicksGrid';
@@ -22,42 +23,27 @@ export default function HomeScreen() {
   const { playTrack } = useAudioPlayer();
 
   const [activeFilter, setActiveFilter] = useState<'all' | 'music' | 'podcasts'>('all');
-  const [refreshing, setRefreshing] = useState(false);
-  const [loading, setLoading] = useState(true);
 
-  const [quickPicks, setQuickPicks] = useState<Track[]>([]);
-  const [trendingTracks, setTrendingTracks] = useState<Track[]>([]);
-  const [popularArtists, setPopularArtists] = useState<any[]>([]);
-  const [featuredPlaylists, setFeaturedPlaylists] = useState<any[]>([]);
-
-  const loadHomeData = useCallback(async () => {
-    try {
+  const { data: homeData, isLoading: loading, isRefetching: refreshing, refetch } = useQuery({
+    queryKey: ['homeData'],
+    queryFn: async () => {
       const [picks, trending, artists, playlists] = await Promise.all([
         DiscoveryService.getQuickPicks(),
         DiscoveryService.getTrendingHits(),
         DiscoveryService.getTopArtists(),
         DiscoveryService.getFeaturedPlaylists(),
       ]);
+      return { picks, trending, artists, playlists };
+    },
+  });
 
-      setQuickPicks(picks);
-      setTrendingTracks(trending);
-      setPopularArtists(artists);
-      setFeaturedPlaylists(playlists);
-    } catch (err) {
-      console.warn('Failed to load home data:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadHomeData();
-  }, [loadHomeData]);
+  const quickPicks = homeData?.picks || [];
+  const trendingTracks = homeData?.trending || [];
+  const popularArtists = homeData?.artists || [];
+  const featuredPlaylists = homeData?.playlists || [];
 
   const onRefresh = () => {
-    setRefreshing(true);
-    loadHomeData();
+    refetch();
   };
 
   // Convert trending tracks to MediaSection items

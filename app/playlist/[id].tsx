@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft, MoreVertical, Heart, Shuffle, ListMusic, Trash2 } from 'lucide-react-native';
 import Colors from '../../src/constants/Colors';
@@ -32,50 +33,32 @@ export default function PlaylistScreen() {
   const { playTrack, currentTrack, isPlaying, togglePlayPause, toggleShuffle } = useAudioPlayer();
   const { likedTracks, customPlaylists, deletePlaylist, removeTrackFromPlaylist } = useLibrary();
 
-  const [playlist, setPlaylist] = useState<Playlist | null>(null);
-  const [loading, setLoading] = useState(true);
   const [selectedTrackForOptions, setSelectedTrackForOptions] = useState<Track | null>(null);
 
   const isLikedSongs = id === 'liked';
   const isCustom = typeof id === 'string' && id.startsWith('custom_');
 
-  useEffect(() => {
-    async function loadPlaylistData() {
-      if (!id) return;
+  const { data: remotePlaylist, isLoading: remoteLoading } = useQuery({
+    queryKey: ['playlist', id],
+    queryFn: () => ytmusic.getPlaylist(id as string),
+    enabled: !isLikedSongs && !isCustom && !!id,
+  });
 
-      if (isLikedSongs) {
-        setPlaylist({
-          id: 'liked',
-          playlistId: 'liked',
-          title: 'Liked Songs',
-          description: 'Your collection of favorite tracks',
-          author: 'You',
-          trackCount: likedTracks.length,
-          tracks: likedTracks,
-        });
-        setLoading(false);
-        return;
+  const playlist: Playlist | null = isLikedSongs
+    ? {
+        id: 'liked',
+        playlistId: 'liked',
+        title: 'Liked Songs',
+        description: 'Your collection of favorite tracks',
+        author: 'You',
+        trackCount: likedTracks.length,
+        tracks: likedTracks,
       }
+    : isCustom
+    ? customPlaylists.find((p) => p.id === id || p.playlistId === id) || null
+    : remotePlaylist || null;
 
-      setLoading(true);
-
-      if (isCustom) {
-        const found = customPlaylists.find((p) => p.id === id || p.playlistId === id);
-        setPlaylist(found || null);
-        setLoading(false);
-      } else {
-        try {
-          const data = await ytmusic.getPlaylist(id as string);
-          setPlaylist(data);
-        } catch (err) {
-          console.warn('Failed to load playlist:', err);
-        } finally {
-          setLoading(false);
-        }
-      }
-    }
-    loadPlaylistData();
-  }, [id, isLikedSongs, isCustom, customPlaylists, likedTracks]);
+  const loading = !isLikedSongs && !isCustom && remoteLoading;
 
   if (loading) {
     return (
@@ -243,10 +226,7 @@ export default function PlaylistScreen() {
         visible={!!selectedTrackForOptions}
         playlistId={isCustom ? (playlist.id || (id as string)) : undefined}
         onRemoveFromPlaylist={() => {
-          if (isCustom && playlist.id) {
-            const updated = customPlaylists.find((p) => p.id === playlist.id || p.playlistId === playlist.id);
-            if (updated) setPlaylist(updated);
-          }
+          // Playlist updates reactively via customPlaylists
         }}
         onClose={() => setSelectedTrackForOptions(null)}
       />

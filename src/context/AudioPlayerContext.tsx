@@ -3,6 +3,7 @@
  * 100% Native expo-audio (ExoPlayer on Android / AVPlayer on iOS)
  * Full background playback, lock screen controls, queue management, lyrics, and offline support
  */
+import { AudioPlayer, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
 import React, {
   createContext,
@@ -12,14 +13,14 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import YoutubePlayer, { YoutubeIframeRef } from 'react-native-youtube-iframe';
-import { setAudioModeAsync, createAudioPlayer, AudioPlayer } from 'expo-audio';
 import { DiscoveryService } from '../services/discovery';
 import { DownloadService } from '../services/download';
 import { LyricsService } from '../services/lyrics';
 import { StorageService } from '../services/storage';
 import { StreamingService } from '../services/streaming';
+import { ApiCache } from '../services/cache';
 import { LyricsData, RepeatMode, Track } from '../types/music';
 
 interface AudioPlayerContextType {
@@ -238,7 +239,15 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           audioUri = (await DownloadService.getLocalAudioUri(track.id)) || undefined;
         }
 
-        // 3. If not downloaded, resolve verified 320kbps native audio stream URL
+        // Check synchronous in-memory stream cache (0ms instant!)
+        if (!audioUri) {
+          const cachedStream = ApiCache.getStreamSync(track.videoId || track.id);
+          if (cachedStream?.url) {
+            audioUri = cachedStream.url;
+          }
+        }
+
+        // 3. If not in memory cache, resolve verified 320kbps native audio stream URL
         if (!audioUri) {
           const streamInfo = await StreamingService.getAudioStream(
             track.title,
@@ -280,74 +289,95 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
               queueRef.current = combined;
               originalQueueRef.current = combined;
             }
-          }).catch(() => {});
+          }).catch(() => { });
         }
 
         if (audioUri) {
-          // 4. Native expo-audio playback (320kbps CDN or local downloaded file)
-          activePlayerType.current = 'native';
-          setActiveVideoId('');
-
-          if (playerRef.current) {
-            try {
-              playerRef.current.pause();
-              playerRef.current.clearLockScreenControls();
-              playerRef.current.remove();
-              playerRef.current = null;
-            } catch { /* ignore */ }
-          }
-
-          const player = createAudioPlayer({ uri: audioUri }, { updateInterval: 500 });
-          playerRef.current = player;
-
-          player.addListener('playbackStatusUpdate', (status: any) => {
-            if (sessionId !== playSessionRef.current) return;
-
-            if (status.action === 'next' || status.userAction === 'next') {
-              handleNextTrack();
-              return;
-            }
-            if (status.action === 'prev' || status.userAction === 'prev') {
-              playPrevious();
-              return;
-            }
-
-            if (status.currentTime !== undefined && status.currentTime >= 0) {
-              setPositionMillis(Math.floor(status.currentTime * 1000));
-            }
-            if (status.duration !== undefined && status.duration > 0) {
-              setDurationMillis(Math.floor(status.duration * 1000));
-            }
-            setIsPlaying(status.playing);
-            setIsBuffering(status.isBuffering);
-
-            if (status.didJustFinish) {
-              if (repeatModeRef.current === 'one') {
-                player.seekTo(0);
-                player.play();
-              } else {
-                handleNextTrack();
-              }
-            }
-          });
-
-          player.play();
           try {
-            player.setActiveForLockScreen(
-              true,
-              {
-                title: resolvedTrack.title || 'Track',
-                artist: resolvedTrack.artist || 'Artist',
-                albumTitle: resolvedTrack.album || 'OpenTune',
-                artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
-              },
-              {
-                showSeekBackward: true,
-                showSeekForward: true,
+            // 4. Native expo-audio playback (320kbps CDN or local downloaded file)
+            activePlayerType.current = 'native';
+            setActiveVideoId('');
+
+            if (playerRef.current) {
+              try {
+                playerRef.current.pause();
+                playerRef.current.clearLockScreenControls();
+                playerRef.current.remove();
+                playerRef.current = null;
+              } catch { /* ignore */ }
+            }
+
+            const player = createAudioPlayer({ uri: audioUri }, { updateInterval: 500 });
+            playerRef.current = player;
+
+            player.addListener('playbackStatusUpdate', (status: any) => {
+              if (sessionId !== playSessionRef.current) return;
+
+              if (status.action === 'next' || status.userAction === 'next') {
+                handleNextTrack();
+                return;
               }
-            );
-          } catch (lockScreenErr) {
-            console.warn('Lock screen registration warning:', lockScreenErr);
+              if (status.action === 'prev' || status.userAction === 'prev') {
+                playPrevious();
+                return;
+              }
+
+              if (status.currentTime !== undefined && status.currentTime >= 0) {
+                setPositionMillis(Math.floor(status.currentTime * 1000));
+              }
+              if (status.duration !== undefined && status.duration > 0) {
+                setDurationMillis(Math.floor(status.duration * 1000));
+              }
+
+              if (status.playing) {
+                setIsPlaying(true);
+                setIsBuffering(false);
+              } else if (status.isBuffering) {
+                setIsBuffering(true);
+              }
+
+              if (status.didJustFinish) {
+                if (repeatModeRef.current === 'one') {
+                  player.seekTo(0);
+                  player.play();
+                } else {
+                  handleNextTrack();
+                }
+              }
+            });
+
+            player.play();
+            try {
+              player.setActiveForLockScreen(
+                true,
+                {
+                  title: resolvedTrack.title || 'Track',
+                  artist: resolvedTrack.artist || 'Artist',
+                  albumTitle: resolvedTrack.album || 'OpenTune',
+                  artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
+                },
+                {
+                  showSeekBackward: true,
+                  showSeekForward: true,
+                }
+              );
+            } catch (lockScreenErr) {
+              console.warn('Lock screen registration warning:', lockScreenErr);
+            }
+          } catch (nativeErr) {
+            console.warn('Native player failed, falling back to YouTube engine:', nativeErr);
+            activePlayerType.current = 'youtube';
+            if (playerRef.current) {
+              try {
+                playerRef.current.pause();
+                playerRef.current.clearLockScreenControls();
+                playerRef.current.remove();
+                playerRef.current = null;
+              } catch { /* ignore */ }
+            }
+            const vid = resolvedTrack.videoId || resolvedTrack.id;
+            setActiveVideoId(vid);
+            setIsBuffering(true);
           }
         } else {
           // 5. Fallback to YouTube engine for YouTube-exclusive songs (like "Pal Pal")
@@ -385,7 +415,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       } else if (state === 'paused') {
         setIsPlaying(false);
         setIsBuffering(false);
-      } else if (state === 'buffering') {
+      } else if (state === 'buffering' || state === 'unstarted') {
         setIsBuffering(true);
       } else if (state === 'ended') {
         setIsBuffering(false);
@@ -402,9 +432,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
 
   const onPlayerReady = useCallback(() => {
-    if (activePlayerType.current === 'youtube') {
-      setIsBuffering(false);
-    }
+    // Keep buffering true until media reaches 'playing' state to prevent visible spinner jump
   }, []);
 
   const pause = useCallback(async () => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, MoreVertical, Heart, Shuffle, Music2 } from 'lucide-react-native';
 import Colors from '../../src/constants/Colors';
 import { PlayButton } from '../../src/components/common/PlayButton';
@@ -28,25 +29,13 @@ export default function AlbumScreen() {
   const { id } = useLocalSearchParams();
   const { playTrack, currentTrack, isPlaying, togglePlayPause, toggleShuffle } = useAudioPlayer();
 
-  const [album, setAlbum] = useState<Album | null>(null);
-  const [loading, setLoading] = useState(true);
   const [selectedTrackForOptions, setSelectedTrackForOptions] = useState<Track | null>(null);
 
-  useEffect(() => {
-    async function loadAlbumData() {
-      if (!id) return;
-      setLoading(true);
-      try {
-        const data = await ytmusic.getAlbum(id as string);
-        setAlbum(data);
-      } catch (err) {
-        console.warn('Failed to load album:', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadAlbumData();
-  }, [id]);
+  const { data: album, isLoading: loading } = useQuery({
+    queryKey: ['album', id],
+    queryFn: () => ytmusic.getAlbum(id as string),
+    enabled: !!id,
+  });
 
   if (loading) {
     return (
