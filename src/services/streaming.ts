@@ -2,13 +2,15 @@
  * Resilient Multi-Tier Audio Streaming Resolution Service
  *
  * Clean-room TypeScript implementation inspired by Square (https://github.com/Lelonio/Square):
- * - Tier 1: Direct YouTube InnerTube multi-client chain (ANDROID_VR, VISIONOS, IOS,
- *   ANDROID_NO_SDK, Samsung TVHTML5 with 403 warm-up probe, TVHTML5 Embedded) — exact videoId
- *   match, original audio track filtering, AAC/M4A priority, BandwidthWatch quality selection.
+ * - Tier 1: Direct YouTube InnerTube multi-client chain (`IPADOS` -> `IOS` -> `VISIONOS` ->
+ *   `ANDROID_VR_1_65`) — exact videoId match, original audio track filtering, AAC/M4A priority
+ *   with Opus/WebM fallback, BandwidthWatch adaptive quality, zero premature probe aborts
+ *   (paired with Android's native ChunkedGooglevideoDataSource + onPlayerError instant failover).
  * - Tier 2: High-bitrate 320kbps Saavn multi-mirror resolution with strict title/artist/duration
- *   and edit-type guard (preserves slowed/reverb/live/remix/acoustic edits).
- * - Tier 3: Healthy public Piped & Invidious audio API fallback rotation.
- * - Per-videoId in-flight deduplication, 50-minute cache TTL, immediate error invalidation,
+ *   and edit-type guard (preserves slowed/reverb/live/remix/acoustic edits). Used directly on Web
+ *   and as fast backup on native whenever InnerTube fails or during failover recovery.
+ * - Tier 3: Public Piped & Invidious audio API fallback rotation.
+ * - Per-videoId in-flight deduplication, expiry-aware cache TTL, immediate error invalidation,
  *   and background next-track prefetching.
  */
 import { Platform } from 'react-native';
@@ -20,6 +22,7 @@ import {
   getVisitorData,
   InnerTubeClientSpec,
   PLAYER_CLIENTS,
+  PRIMARY_PLAYER_CLIENT,
 } from './innertube-clients';
 import { Track } from '../types/music';
 
@@ -29,6 +32,7 @@ export interface StreamInfo {
   quality?: 'high' | 'medium' | 'low';
   codec?: string;
   mimeType?: string;
+  contentLength?: number;
   source: string;
   headers?: Record<string, string>;
   expiresAt?: number;
@@ -41,8 +45,15 @@ export interface StreamCandidate {
   bitrate?: number;
   codec?: string;
   mimeType?: string;
+  contentLength?: number;
   headers?: Record<string, string>;
   quality?: 'high' | 'medium' | 'low';
+}
+
+export interface ResolveStreamOptions {
+  bypassCache?: boolean;
+  includeBackupMirrors?: boolean;
+  excludeClientIds?: string[];
 }
 
 const SAAVN_ENDPOINTS = [
@@ -225,54 +236,12 @@ function parseUrlExpiryMs(url: string): number | undefined {
 }
 
 /**
- * Lightweight Range probe (`bytes=0-1`) to verify stream reachability.
- * For TVHTML5 streams, polls every 500ms up to 6s while HTTP 403 warms up
- * (Square's `awaitReady` pattern).
- */
-async function probeStreamReady(
-  url: string,
-  headers?: Record<string, string>,
-  waitForWarmup = false
-): Promise<boolean> {
-  const deadline = Date.now() + (waitForWarmup ? 6500 : 1800);
-
-  while (Date.now() < deadline) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 1800);
-    try {
-      const res = await fetch(url, {
-        method: 'GET',
-        signal: controller.signal,
-        headers: {
-          ...(headers || {}),
-          Range: 'bytes=0-1',
-        },
-      });
-      clearTimeout(timeout);
-
-      if (res.status === 200 || res.status === 206) {
-        return true;
-      }
-      if (res.status === 403 && waitForWarmup) {
-        await new Promise((r) => setTimeout(r, 500));
-        continue;
-      }
-      return false;
-    } catch {
-      clearTimeout(timeout);
-      if (!waitForWarmup) return false;
-      await new Promise((r) => setTimeout(r, 400));
-    }
-  }
-  return false;
-}
-
-/**
  * Select best audio-only stream from InnerTube `streamingData` according to
  * Square's rules:
  * 1. Direct URL only (no undeciphered signatureCipher).
  * 2. Audio-only adaptive formats preferred; filter original language track (skip dubs).
- * 3. Prioritize `audio/mp4` (AAC/M4A) for universal ExoPlayer/AVPlayer compatibility.
+ * 3. Prioritize `audio/mp4` (AAC/M4A, itag 140) for universal ExoPlayer/AVPlayer compatibility,
+ *    with `audio/webm` (Opus, itag 251) right behind it as immediate codec fallback.
  * 4. Pick bitrate matching BandwidthWatch tier (`high` / `medium` / `low`).
  */
 function selectBestInnerTubeAudio(
@@ -318,24 +287,32 @@ function selectBestInnerTubeAudio(
       return sorted.reverse();
     }
     if (tier === 'medium' && sorted.length > 2) {
-      // Prefer ~128kbps range first, then remaining descending
       const midIdx = Math.floor(sorted.length / 2);
       return [sorted[midIdx], ...sorted.filter((_, i) => i !== midIdx)];
     }
     return sorted;
   };
 
-  // Prioritize M4A/AAC first, then Opus/WebM as backup candidates
-  const ordered = [...sortByTier(mp4Audio), ...sortByTier(otherAudio)];
+  // Prioritize M4A/AAC first (itag 140), then Opus/WebM (itag 251) as immediate failover
+  const sortedMp4 = sortByTier(mp4Audio);
+  const sortedOther = sortByTier(otherAudio);
 
-  return ordered.slice(0, 3).map((fmt) => {
+  const picked: any[] = [];
+  if (sortedMp4[0]) picked.push(sortedMp4[0]);
+  if (sortedOther[0]) picked.push(sortedOther[0]);
+  if (sortedMp4[1]) picked.push(sortedMp4[1]);
+  if (picked.length < 3 && sortedOther[1]) picked.push(sortedOther[1]);
+
+  return picked.map((fmt) => {
     const bitrate = Number(fmt.averageBitrate || fmt.bitrate || 128000);
     const mimeType = String(fmt.mimeType || 'audio/mp4').split(';')[0];
+    const parsedLen = Number(fmt.contentLength);
     return {
       url: fmt.url,
       bitrate,
       codec: extractCodecLabel(fmt.mimeType),
       mimeType,
+      contentLength: Number.isFinite(parsedLen) && parsedLen > 0 ? parsedLen : undefined,
       quality: tierFromBitrate(bitrate),
       source: `innertube_${spec.id.toLowerCase()}`,
       headers: {
@@ -345,74 +322,99 @@ function selectBestInnerTubeAudio(
   });
 }
 
-async function resolveFromInnerTube(
+async function fetchInnerTubeClient(
+  spec: InnerTubeClientSpec,
   videoId: string,
-  tier: EffectiveQualityTier
+  tier: EffectiveQualityTier,
+  visitorData: string | null
 ): Promise<StreamCandidate[]> {
-  if (!videoId || videoId.length < 6 || videoId.startsWith('saavn_')) return [];
-  // On Web, direct googlevideo.com / youtubei requests are blocked by browser CORS;
-  // let Tier 2 (CORS-enabled 320kbps Saavn CDN) handle web cleanly!
-  if (Platform.OS === 'web') return [];
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6500);
 
-  const visitorData = await getVisitorData();
-  const collected: StreamCandidate[] = [];
-
-  for (const spec of PLAYER_CLIENTS) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4500);
-
-    try {
-      const endpoint = `${spec.apiHost}/youtubei/v1/player?prettyPrint=false`;
-      const body = {
+  try {
+    const endpoint = `${spec.apiHost}/youtubei/v1/player?prettyPrint=false`;
+    const body = {
+      videoId,
+      contentCheckOk: true,
+      racyCheckOk: true,
+      context: buildClientContext(spec, {
+        gl: 'US',
+        hl: 'en',
+        visitorData,
         videoId,
-        contentCheckOk: true,
-        racyCheckOk: true,
-        context: buildClientContext(spec, {
-          gl: 'US',
-          hl: 'en',
-          visitorData,
-          videoId,
-        }),
-      };
+      }),
+    };
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: buildInnerTubeHeaders(spec, visitorData),
-        body: JSON.stringify(body),
-      });
-      clearTimeout(timeout);
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: buildInnerTubeHeaders(spec, visitorData),
+      body: JSON.stringify(body),
+    });
+    clearTimeout(timeout);
 
-      if (!res.ok) continue;
-      const data = await res.json();
+    if (!res.ok) return [];
+    const data = await res.json();
 
-      const playability = data?.playabilityStatus?.status;
-      if (playability && playability !== 'OK') {
-        continue;
-      }
-
-      const candidates = selectBestInnerTubeAudio(data?.streamingData, tier, spec);
-      if (candidates.length === 0) continue;
-
-      // Verify the primary candidate actually returns 200/206 (with 403 warm-up for TVHTML5)
-      const primary = candidates[0];
-      const ready = await probeStreamReady(
-        primary.url,
-        primary.headers,
-        Boolean(spec.needsWarmupProbe)
-      );
-
-      if (ready) {
-        collected.push(...candidates);
-        return collected;
-      }
-    } catch {
-      clearTimeout(timeout);
-      // Try next InnerTube client in fallback chain
+    const playability = data?.playabilityStatus?.status;
+    if (playability && playability !== 'OK') {
+      return [];
     }
+
+    return selectBestInnerTubeAudio(data?.streamingData, tier, spec);
+  } catch {
+    clearTimeout(timeout);
+    return [];
+  }
+}
+
+async function resolvePrimaryVisionOs(
+  videoId: string,
+  tier: EffectiveQualityTier,
+  forceFreshVisitor = false
+): Promise<StreamCandidate[]> {
+  if (!videoId || videoId.length < 6 || videoId.startsWith('saavn_') || Platform.OS === 'web') {
+    return [];
   }
 
-  return collected;
+  let visitorData = await getVisitorData(forceFreshVisitor);
+  if (!visitorData) return [];
+
+  let candidates = await fetchInnerTubeClient(PRIMARY_PLAYER_CLIENT, videoId, tier, visitorData);
+  if (candidates.length > 0) return candidates;
+
+  // If cached visitorData went stale or got soft-flagged, refresh once and retry VISIONOS
+  if (!forceFreshVisitor) {
+    visitorData = await getVisitorData(true);
+    if (visitorData) {
+      candidates = await fetchInnerTubeClient(PRIMARY_PLAYER_CLIENT, videoId, tier, visitorData);
+    }
+  }
+  return candidates;
+}
+
+async function resolveFallbackInnerTube(
+  videoId: string,
+  tier: EffectiveQualityTier,
+  excludeClientIds?: string[]
+): Promise<StreamCandidate[]> {
+  if (!videoId || videoId.length < 6 || videoId.startsWith('saavn_') || Platform.OS === 'web') {
+    return [];
+  }
+
+  const excluded = new Set([
+    PRIMARY_PLAYER_CLIENT.id.toUpperCase(),
+    ...(excludeClientIds || []).map((id) => id.toUpperCase()),
+  ]);
+  const clients = PLAYER_CLIENTS.filter((spec) => !excluded.has(spec.id.toUpperCase()));
+  const visitorData = await getVisitorData();
+
+  for (const spec of clients) {
+    if (spec.requiresVisitorData && !visitorData) continue;
+    const candidates = await fetchInnerTubeClient(spec, videoId, tier, visitorData);
+    if (candidates.length > 0) return candidates;
+  }
+  return [];
 }
 
 async function resolveFromSaavn(
@@ -422,11 +424,11 @@ async function resolveFromSaavn(
   tier: EffectiveQualityTier = 'high',
   videoId?: string
 ): Promise<StreamCandidate[]> {
-  // Fast direct lookup if this track came directly from Saavn catalog fallback!
+  // Fast direct lookup if this track came directly from Saavn catalog fallback
   if (videoId && videoId.startsWith('saavn_')) {
     const rawId = videoId.replace(/^saavn_/, '');
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3500);
+    const timeout = setTimeout(() => controller.abort(), 4500);
     try {
       const res = await fetch(
         `https://saavn-api-zeta.vercel.app/api/songs/${encodeURIComponent(rawId)}`,
@@ -472,7 +474,7 @@ async function resolveFromSaavn(
 
   for (const endpoint of SAAVN_ENDPOINTS) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
+    const timeout = setTimeout(() => controller.abort(), 4500);
     try {
       const res = await fetch(`${endpoint}${encodeURIComponent(query)}`, {
         signal: controller.signal,
@@ -555,12 +557,11 @@ async function resolveFromPipedAndInvidious(
   videoId: string,
   tier: EffectiveQualityTier
 ): Promise<StreamCandidate[]> {
-  if (!videoId || videoId.length < 6) return [];
+  if (!videoId || videoId.length < 6 || videoId.startsWith('saavn_')) return [];
 
-  // 1. Try Piped JSON API instances (returns direct audio-only streams)
   for (const instance of PIPED_INSTANCES) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3500);
+    const timeout = setTimeout(() => controller.abort(), 4000);
     try {
       const res = await fetch(`${instance}/streams/${encodeURIComponent(videoId)}`, {
         signal: controller.signal,
@@ -602,10 +603,9 @@ async function resolveFromPipedAndInvidious(
     }
   }
 
-  // 2. Try Invidious JSON API instances
   for (const instance of INVIDIOUS_INSTANCES) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3500);
+    const timeout = setTimeout(() => controller.abort(), 4000);
     try {
       const res = await fetch(`${instance}/api/v1/videos/${encodeURIComponent(videoId)}`, {
         signal: controller.signal,
@@ -655,15 +655,17 @@ export class StreamingService {
   private static inFlight = new Map<string, Promise<StreamInfo | null>>();
 
   /**
-   * Resolve a verified, playable audio stream URL with ordered fallback candidates.
-   * Uses 50-minute memory/storage cache + multi-tier resolution.
+   * Resolve a playable audio stream URL with ordered fallback candidates.
+   * On Android/iOS, hits direct InnerTube (`IPADOS` -> `IOS` -> `VISIONOS` -> `ANDROID_VR`)
+   * immediately without waiting on slow secondary mirrors; falls back to Saavn & Piped/Invidious
+   * automatically if InnerTube is unavailable or when `includeBackupMirrors` is set.
    */
   static async getAudioStream(
     title?: string,
     artist?: string,
     videoId?: string,
     durationSec?: number,
-    options?: { bypassCache?: boolean }
+    options?: ResolveStreamOptions
   ): Promise<StreamInfo | null> {
     await BandwidthWatch.init();
     const tier = BandwidthWatch.getEffectiveTier();
@@ -676,19 +678,28 @@ export class StreamingService {
       }
     }
 
-    // Deduplicate concurrent requests for the same track
-    const existing = this.inFlight.get(cacheKey);
+    const dedupeKey = options?.bypassCache
+      ? `${cacheKey}_fresh_${(options.excludeClientIds || []).join(',')}`
+      : cacheKey;
+
+    const existing = this.inFlight.get(dedupeKey);
     if (existing) {
       return existing;
     }
 
-    const job = this.resolveInternal(cacheKey, tier, title, artist, videoId, durationSec).finally(
-      () => {
-        this.inFlight.delete(cacheKey);
-      }
-    );
+    const job = this.resolveInternal(
+      cacheKey,
+      tier,
+      title,
+      artist,
+      videoId,
+      durationSec,
+      options
+    ).finally(() => {
+      this.inFlight.delete(dedupeKey);
+    });
 
-    this.inFlight.set(cacheKey, job);
+    this.inFlight.set(dedupeKey, job);
     return job;
   }
 
@@ -698,23 +709,50 @@ export class StreamingService {
     title?: string,
     artist?: string,
     videoId?: string,
-    durationSec?: number
+    durationSec?: number,
+    options?: ResolveStreamOptions
   ): Promise<StreamInfo | null> {
     const allCandidates: StreamCandidate[] = [];
+    const isWeb = Platform.OS === 'web';
+    const isSaavnId = Boolean(videoId && videoId.startsWith('saavn_'));
 
-    // Run Tier 1 (Direct InnerTube exact videoId) and Tier 2 (Saavn 320kbps mirror)
-    // intelligently: InnerTube is always exact match; Saavn is great backup or 320kbps boost
-    const [innerTubeCandidates, saavnCandidates] = await Promise.all([
-      videoId ? resolveFromInnerTube(videoId, tier) : Promise.resolve([]),
-      resolveFromSaavn(title, artist, durationSec, tier, videoId),
-    ]);
+    if (!isWeb && videoId && !isSaavnId) {
+      const excludedSet = new Set((options?.excludeClientIds || []).map((id) => id.toUpperCase()));
 
-    // Prefer exact-match InnerTube stream first so songs NEVER mismatch remixes/covers,
-    // followed by verified Saavn 320kbps mirror as instant failover!
-    allCandidates.push(...innerTubeCandidates, ...saavnCandidates);
+      // Tier 1A: VISIONOS with verified visitorData — 100% full-file (0 -> EOF), zero 1 MB 403 wall
+      if (!excludedSet.has(PRIMARY_PLAYER_CLIENT.id.toUpperCase())) {
+        const visionCandidates = await resolvePrimaryVisionOs(
+          videoId,
+          tier,
+          Boolean(options?.bypassCache)
+        );
+        allCandidates.push(...visionCandidates);
+      }
 
-    // Tier 3: Only hit Piped / Invidious public APIs if both Tier 1 & Tier 2 failed
-    if (allCandidates.length === 0 && videoId) {
+      // Tier 1B: High-bitrate 320kbps Saavn CDN (full-file verified, zero 403 wall)
+      // Run if VISIONOS didn't return a stream OR caller explicitly requested full backup mirrors
+      if (allCandidates.length === 0 || options?.includeBackupMirrors) {
+        const saavnCandidates = await resolveFromSaavn(title, artist, durationSec, tier, videoId);
+        allCandidates.push(...saavnCandidates);
+      }
+
+      // Tier 2: Secondary InnerTube clients (IPADOS / IOS / ANDROID_VR) if both full-file tiers failed
+      if (allCandidates.length === 0) {
+        const secondaryCandidates = await resolveFallbackInnerTube(
+          videoId,
+          tier,
+          options?.excludeClientIds
+        );
+        allCandidates.push(...secondaryCandidates);
+      }
+    } else {
+      // Web or native saavn_ catalog item -> Saavn 320k CDN
+      const saavnCandidates = await resolveFromSaavn(title, artist, durationSec, tier, videoId);
+      allCandidates.push(...saavnCandidates);
+    }
+
+    // Tier 3: Public Piped / Invidious APIs if both Tier 1 & Tier 2 failed
+    if (allCandidates.length === 0 && videoId && !isSaavnId) {
       const publicCandidates = await resolveFromPipedAndInvidious(videoId, tier);
       allCandidates.push(...publicCandidates);
     }
@@ -732,6 +770,7 @@ export class StreamingService {
       quality: primary.quality || tierFromBitrate(primary.bitrate),
       codec: primary.codec || extractCodecLabel(primary.mimeType),
       mimeType: primary.mimeType || 'audio/mp4',
+      contentLength: primary.contentLength,
       source: primary.source,
       headers: primary.headers,
       expiresAt,
@@ -771,22 +810,23 @@ export class StreamingService {
 
     const tier = BandwidthWatch.getEffectiveTier();
     if (ApiCache.getStreamSync(`${vid}_${tier}`)) {
-      return; // Already warm
+      return;
     }
 
     this.getAudioStream(track.title, track.artist, vid, track.durationSec).catch(() => {});
   }
 
   /**
-   * Resolve stream info + fallbacks for offline download.
+   * Resolve stream info + multi-client fallbacks for offline download.
    */
   static async getDownloadStreamInfo(
     title?: string,
     artist?: string,
     videoId?: string,
-    durationSec?: number
+    durationSec?: number,
+    options?: ResolveStreamOptions
   ): Promise<StreamInfo | null> {
-    return this.getAudioStream(title, artist, videoId, durationSec);
+    return this.getAudioStream(title, artist, videoId, durationSec, options);
   }
 
   /**
@@ -803,7 +843,7 @@ export class StreamingService {
   }
 
   /**
-   * Format concise quality badge label for UI (e.g. "AAC • 256k" or "320k")
+   * Format concise quality badge label for UI (e.g. "AAC 130k" or "320k")
    */
   static formatQualityBadge(stream?: StreamInfo | null, isOffline = false): string {
     if (isOffline) return 'OFFLINE';

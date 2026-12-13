@@ -34,6 +34,7 @@ import { SkipSegment, SponsorBlockService } from '../services/sponsorblock';
 import { ListeningRecap } from '../services/recap';
 import { StorageService } from '../services/storage';
 import { StreamCandidate, StreamInfo, StreamingService } from '../services/streaming';
+import { getVisitorData } from '../services/innertube-clients';
 import { LyricsData, RepeatMode, Track } from '../types/music';
 import { usePreferences } from './PreferencesContext';
 
@@ -158,8 +159,10 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, [clearStallTimer]);
 
-  // Initialize native audio session and BandwidthWatch
+  // Initialize native audio session, BandwidthWatch, and warm InnerTube visitorData
   useEffect(() => {
+    getVisitorData().catch(() => {});
+
     BandwidthWatch.init().then(() => {
       setAudioQualityState(BandwidthWatch.getPreference());
       setEffectiveQuality(BandwidthWatch.getEffectiveTier());
@@ -358,9 +361,12 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           const attempt = retryStateRef.current.count;
           setIsBuffering(true);
 
-          // Invalidate broken URL so next resolution gets fresh endpoints
+          // Invalidate broken URL and exclude the client that just failed on first retry
+          const failedClientId = activeCandidate.source.startsWith('innertube_')
+            ? activeCandidate.source.replace('innertube_', '').toUpperCase()
+            : undefined;
           await StreamingService.forgetStream(vid, resolvedTrack.title, resolvedTrack.artist);
-          await new Promise((r) => setTimeout(r, 1200 * attempt));
+          await new Promise((r) => setTimeout(r, attempt === 1 ? 350 : 900 * attempt));
           if (sessionId !== playSessionRef.current) return;
 
           const fresh = await StreamingService.getAudioStream(
@@ -368,7 +374,11 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             resolvedTrack.artist,
             vid,
             resolvedTrack.durationSec,
-            { bypassCache: true }
+            {
+              bypassCache: true,
+              includeBackupMirrors: true,
+              excludeClientIds: attempt === 1 && failedClientId ? [failedClientId] : undefined,
+            }
           );
           if (sessionId !== playSessionRef.current) return;
 
@@ -380,6 +390,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                 bitrate: fresh.bitrate,
                 codec: fresh.codec,
                 mimeType: fresh.mimeType,
+                contentLength: fresh.contentLength,
                 headers: fresh.headers,
                 quality: fresh.quality,
               },
@@ -683,6 +694,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
               bitrate: resolvedInfo.bitrate,
               codec: resolvedInfo.codec,
               mimeType: resolvedInfo.mimeType,
+              contentLength: resolvedInfo.contentLength,
               headers: resolvedInfo.headers,
               quality: resolvedInfo.quality,
             },
