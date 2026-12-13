@@ -12,12 +12,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Search, X } from 'lucide-react-native';
+import { Search, X, Download } from 'lucide-react-native';
 import { usePreferences } from '../../src/context/PreferencesContext';
 import { TrackRow } from '../../src/components/common/TrackRow';
 import { MediaSection, MediaSectionItem } from '../../src/components/home/MediaSection';
 import { GenreGrid } from '../../src/components/search/GenreGrid';
 import { TrackOptionsSheet } from '../../src/components/common/TrackOptionsSheet';
+import { ImportPlaylistModal } from '../../src/components/library/ImportPlaylistModal';
+import { parseMusicUrl } from '../../src/services/playlist-import';
 import { ytmusic } from '../../src/services/ytmusic';
 import { YouTubeSearchService } from '../../src/services/youtube-search';
 import { useDebounce } from '../../src/hooks/useDebounce';
@@ -36,6 +38,8 @@ export default function SearchScreen() {
   const [isSearching, setIsSearching] = useState(false);
   const [loading, setLoading] = useState(false);
   const [selectedTrackForOptions, setSelectedTrackForOptions] = useState<Track | null>(null);
+  const [importModalUrl, setImportModalUrl] = useState<string | null>(null);
+  const detectedLink = parseMusicUrl(query);
 
   const [songs, setSongs] = useState<Track[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
@@ -199,6 +203,32 @@ export default function SearchScreen() {
             )}
           </View>
 
+          {detectedLink && (
+            <TouchableOpacity
+              style={[
+                styles.linkDetectCard,
+                {
+                  backgroundColor: theme.accentSoft,
+                  borderColor: theme.accentBorder,
+                  borderRadius: theme.tileRadius,
+                },
+              ]}
+              onPress={() => setImportModalUrl(query.trim())}
+              activeOpacity={0.8}
+            >
+              <Download size={18} color={theme.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.linkDetectTitle, { color: theme.text }]}>
+                  {detectedLink.platform === 'spotify' ? 'Spotify' : 'YouTube'}{' '}
+                  {detectedLink.kind} link detected
+                </Text>
+                <Text style={[styles.linkDetectSub, { color: theme.textSecondary }]}>
+                  Tap to import directly into your OpenTune library
+                </Text>
+              </View>
+            </TouchableOpacity>
+          )}
+
           {isSearching && (
             <ScrollView
               horizontal
@@ -323,6 +353,17 @@ export default function SearchScreen() {
           visible={!!selectedTrackForOptions}
           onClose={() => setSelectedTrackForOptions(null)}
         />
+
+        <ImportPlaylistModal
+          visible={!!importModalUrl}
+          initialUrl={importModalUrl || ''}
+          onClose={() => setImportModalUrl(null)}
+          onImported={(id) => {
+            setImportModalUrl(null);
+            setQuery('');
+            router.push(`/playlist/${id}` as any);
+          }}
+        />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -369,6 +410,23 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  linkDetectCard: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  linkDetectTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  linkDetectSub: {
+    fontSize: 12,
+    marginTop: 1,
   },
   filterScrollView: {
     marginTop: 12,

@@ -92,6 +92,8 @@ export const FullPlayer: React.FC = () => {
   const translateY = useRef(new Animated.Value(0)).current;
   const coverScale = useRef(new Animated.Value(isPlaying ? 1 : 0.9)).current;
   const coverDragX = useRef(new Animated.Value(0)).current;
+  const vinylSpin = useRef(new Animated.Value(0)).current;
+  const vinylAnimRef = useRef<Animated.CompositeAnimation | null>(null);
 
   const isClosingRef = useRef(false);
   const activeTabRef = useRef(activeTab);
@@ -111,6 +113,31 @@ export const FullPlayer: React.FC = () => {
       useNativeDriver: true,
     }).start();
   }, [isPlaying, coverScale]);
+
+  // Smooth continuous vinyl spin when Player Cover Style === 'vinyl'
+  useEffect(() => {
+    if (prefs.playerCoverStyle === 'vinyl' && isPlaying) {
+      vinylSpin.setValue(0);
+      vinylAnimRef.current = Animated.loop(
+        Animated.timing(vinylSpin, {
+          toValue: 1,
+          duration: 18000,
+          useNativeDriver: true,
+        })
+      );
+      vinylAnimRef.current.start();
+    } else {
+      vinylAnimRef.current?.stop();
+    }
+    return () => {
+      vinylAnimRef.current?.stop();
+    };
+  }, [prefs.playerCoverStyle, isPlaying, vinylSpin]);
+
+  const vinylRotate = vinylSpin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
 
   useEffect(() => {
     if (pendingSeekMs !== null && Math.abs(positionMillis - pendingSeekMs) < 1600) {
@@ -246,7 +273,12 @@ export const FullPlayer: React.FC = () => {
   const downloaded = isDownloaded(currentTrack.id || currentTrack.videoId || '');
   const downloading = isDownloading(currentTrack.id || currentTrack.videoId || '');
   const artworkUri = currentTrack.highResThumbnail || currentTrack.thumbnail;
-  const coverRadius = prefs.cardCornerStyle === 'sharp' ? 10 : 24;
+  const isVinyl = prefs.playerCoverStyle === 'vinyl';
+  const coverRadius = isVinyl
+    ? ARTWORK_SIZE / 2
+    : prefs.playerCoverStyle === 'square'
+    ? 6
+    : theme.cardRadius;
 
   const handleToggleDownload = async () => {
     if (downloaded) {
@@ -386,7 +418,11 @@ export const FullPlayer: React.FC = () => {
                     {
                       borderRadius: coverRadius,
                       opacity: coverOpacity,
-                      transform: [{ scale: coverScale }, { translateX: coverDragX }],
+                      transform: [
+                        { scale: coverScale },
+                        { translateX: coverDragX },
+                        ...(isVinyl ? [{ rotate: vinylRotate }] : []),
+                      ],
                     },
                   ]}
                 >
@@ -409,12 +445,20 @@ export const FullPlayer: React.FC = () => {
                       <Music2 size={64} color="rgba(255,255,255,0.4)" />
                     </View>
                   )}
+                  {isVinyl && (
+                    <View pointerEvents="none" style={styles.vinylSpindle}>
+                      <View style={styles.vinylSpindleCore} />
+                    </View>
+                  )}
                 </Animated.View>
               </View>
 
               <View style={styles.trackCapsule}>
                 <View style={styles.titleArtistContainer}>
-                  <Text style={styles.trackTitle} numberOfLines={1}>
+                  <Text
+                    style={[styles.trackTitle, { fontSize: 20 * theme.fontScale }]}
+                    numberOfLines={1}
+                  >
                     {currentTrack.title}
                   </Text>
                   <TouchableOpacity
@@ -427,7 +471,10 @@ export const FullPlayer: React.FC = () => {
                       }
                     }}
                   >
-                    <Text style={styles.trackArtist} numberOfLines={1}>
+                    <Text
+                      style={[styles.trackArtist, { fontSize: 14.5 * theme.fontScale }]}
+                      numberOfLines={1}
+                    >
                       {currentTrack.artist || 'Unknown Artist'}
                     </Text>
                   </TouchableOpacity>
@@ -718,6 +765,29 @@ const styles = StyleSheet.create({
   placeholderArtwork: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  vinylSpindle: {
+    position: 'absolute',
+    top: '50%',
+    left: '50%',
+    width: 58,
+    height: 58,
+    marginLeft: -29,
+    marginTop: -29,
+    borderRadius: 29,
+    backgroundColor: 'rgba(10, 10, 12, 0.78)',
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vinylSpindleCore: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#0A0A0C',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
   },
   trackCapsule: {
     flexDirection: 'row',

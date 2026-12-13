@@ -1,5 +1,5 @@
 /**
- * Local Storage Service for Library, Liked Songs, and Custom Playlists
+ * Local Storage Service for Library, Liked Songs, Custom Playlists, and Listening History
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Track, Playlist } from '../types/music';
@@ -12,9 +12,6 @@ const KEYS = {
 };
 
 export class StorageService {
-  /**
-   * Liked Tracks
-   */
   static async getLikedTracks(): Promise<Track[]> {
     try {
       const data = await AsyncStorage.getItem(KEYS.LIKED_TRACKS);
@@ -28,13 +25,9 @@ export class StorageService {
     try {
       const current = await this.getLikedTracks();
       const exists = current.some((t) => t.id === track.id);
-      let updated: Track[];
-
-      if (exists) {
-        updated = current.filter((t) => t.id !== track.id);
-      } else {
-        updated = [track, ...current];
-      }
+      const updated = exists
+        ? current.filter((t) => t.id !== track.id)
+        : [track, ...current];
 
       await AsyncStorage.setItem(KEYS.LIKED_TRACKS, JSON.stringify(updated));
       return !exists;
@@ -52,9 +45,6 @@ export class StorageService {
     }
   }
 
-  /**
-   * Custom Playlists
-   */
   static async getCustomPlaylists(): Promise<Playlist[]> {
     try {
       const data = await AsyncStorage.getItem(KEYS.CUSTOM_PLAYLISTS);
@@ -64,16 +54,23 @@ export class StorageService {
     }
   }
 
-  static async createPlaylist(title: string, description?: string): Promise<Playlist> {
+  static async createPlaylist(
+    title: string,
+    description?: string,
+    initialTracks: Track[] = [],
+    thumbnail?: string
+  ): Promise<Playlist> {
     const playlists = await this.getCustomPlaylists();
+    const id = `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const newPlaylist: Playlist = {
-      id: `custom_${Date.now()}`,
-      playlistId: `custom_${Date.now()}`,
+      id,
+      playlistId: id,
       title,
       description: description || 'Custom playlist created by you',
       author: 'You',
-      trackCount: 0,
-      tracks: [],
+      thumbnail: thumbnail || initialTracks[0]?.highResThumbnail || initialTracks[0]?.thumbnail,
+      trackCount: initialTracks.length,
+      tracks: initialTracks,
       isCustom: true,
       createdAt: Date.now(),
     };
@@ -83,22 +80,44 @@ export class StorageService {
     return newPlaylist;
   }
 
+  static async renamePlaylist(playlistId: string, newTitle: string): Promise<boolean> {
+    try {
+      const playlists = await this.getCustomPlaylists();
+      const index = playlists.findIndex((p) => p.id === playlistId || p.playlistId === playlistId);
+      if (index === -1) return false;
+      playlists[index] = { ...playlists[index], title: newTitle.trim() };
+      await AsyncStorage.setItem(KEYS.CUSTOM_PLAYLISTS, JSON.stringify(playlists));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   static async addTrackToPlaylist(playlistId: string, track: Track): Promise<boolean> {
+    return this.addTracksToPlaylist(playlistId, [track]);
+  }
+
+  static async addTracksToPlaylist(playlistId: string, newTracks: Track[]): Promise<boolean> {
     try {
       const playlists = await this.getCustomPlaylists();
       const index = playlists.findIndex((p) => p.id === playlistId || p.playlistId === playlistId);
       if (index === -1) return false;
 
       const p = playlists[index];
-      const tracks = p.tracks || [];
-      if (tracks.some((t) => t.id === track.id)) return true; // Already exists
+      const existing = p.tracks || [];
+      const seen = new Set(existing.map((t) => t.id));
+      const toAdd = newTracks.filter((t) => {
+        if (!t?.id || seen.has(t.id)) return false;
+        seen.add(t.id);
+        return true;
+      });
 
-      const updatedTracks = [...tracks, track];
+      const updatedTracks = [...existing, ...toAdd];
       playlists[index] = {
         ...p,
         tracks: updatedTracks,
         trackCount: updatedTracks.length,
-        thumbnail: p.thumbnail || track.thumbnail,
+        thumbnail: p.thumbnail || updatedTracks[0]?.highResThumbnail || updatedTracks[0]?.thumbnail,
       };
 
       await AsyncStorage.setItem(KEYS.CUSTOM_PLAYLISTS, JSON.stringify(playlists));
@@ -111,7 +130,7 @@ export class StorageService {
   static async removeTrackFromPlaylist(playlistId: string, trackId: string): Promise<boolean> {
     try {
       const playlists = await this.getCustomPlaylists();
-      const index = playlists.findIndex((p) => p.id === playlistId);
+      const index = playlists.findIndex((p) => p.id === playlistId || p.playlistId === playlistId);
       if (index === -1) return false;
 
       const p = playlists[index];
@@ -132,7 +151,7 @@ export class StorageService {
   static async deletePlaylist(playlistId: string): Promise<boolean> {
     try {
       const playlists = await this.getCustomPlaylists();
-      const updated = playlists.filter((p) => p.id !== playlistId);
+      const updated = playlists.filter((p) => p.id !== playlistId && p.playlistId !== playlistId);
       await AsyncStorage.setItem(KEYS.CUSTOM_PLAYLISTS, JSON.stringify(updated));
       return true;
     } catch {
@@ -140,9 +159,6 @@ export class StorageService {
     }
   }
 
-  /**
-   * Listening History
-   */
   static async getRecentlyPlayed(): Promise<Track[]> {
     try {
       const data = await AsyncStorage.getItem(KEYS.RECENTLY_PLAYED);
@@ -156,7 +172,7 @@ export class StorageService {
     try {
       const current = await this.getRecentlyPlayed();
       const filtered = current.filter((t) => t.id !== track.id);
-      const updated = [track, ...filtered].slice(0, 50); // Keep last 50
+      const updated = [track, ...filtered].slice(0, 50);
       await AsyncStorage.setItem(KEYS.RECENTLY_PLAYED, JSON.stringify(updated));
     } catch {
       // Ignore

@@ -31,6 +31,7 @@ import { DiscoveryService } from '../services/discovery';
 import { DownloadService } from '../services/download';
 import { LyricsService } from '../services/lyrics';
 import { SkipSegment, SponsorBlockService } from '../services/sponsorblock';
+import { ListeningRecap } from '../services/recap';
 import { StorageService } from '../services/storage';
 import { StreamCandidate, StreamInfo, StreamingService } from '../services/streaming';
 import { LyricsData, RepeatMode, Track } from '../types/music';
@@ -534,6 +535,13 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const playTrack = useCallback(
     async (track: Track, newQueue?: Track[], startIndex?: number) => {
+      // Flush previous track's audible listening time into monthly Listening Recap
+      const prevTrack = currentTrackRef.current;
+      const prevPosMs = positionMillisRef.current;
+      if (prevTrack && prevPosMs >= 15_000) {
+        ListeningRecap.recordPlay(prevTrack, prevPosMs).catch(() => {});
+      }
+
       const sessionId = ++playSessionRef.current;
       destroyNativePlayer();
       sponsorSegmentsRef.current = [];

@@ -118,7 +118,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
         <Text
           style={[
             styles.title,
-            { color: isCurrent ? theme.accent : theme.text },
+            { color: isCurrent ? theme.accent : theme.text, fontSize: 15 * theme.fontScale },
           ]}
           numberOfLines={1}
         >
@@ -130,7 +130,10 @@ export const TrackRow: React.FC<TrackRowProps> = ({
               <ArrowDownToLine size={9} color={theme.onAccent} strokeWidth={2.8} />
             </View>
           )}
-          <Text style={[styles.artist, { color: theme.textSecondary }]} numberOfLines={1}>
+          <Text
+            style={[styles.artist, { color: theme.textSecondary, fontSize: 12.5 * theme.fontScale }]}
+            numberOfLines={1}
+          >
             {track.artist || 'Unknown Artist'}
           </Text>
         </View>

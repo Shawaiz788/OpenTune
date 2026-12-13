@@ -38,8 +38,15 @@ export const GreetingHeader: React.FC<GreetingHeaderProps> = ({
     <View style={styles.container}>
       <View style={styles.topRow}>
         <View style={styles.titleBlock}>
-          <Text style={[styles.overline, { color: theme.textSubdued }]}>OPENTUNE</Text>
-          <Text style={[styles.greetingText, { color: theme.text }]}>{getGreeting()}</Text>
+          <Text style={[styles.overline, { color: theme.accent }]}>OPENTUNE</Text>
+          <Text
+            style={[
+              styles.greetingText,
+              { color: theme.text, fontSize: 30 * theme.fontScale },
+            ]}
+          >
+            {getGreeting()}
+          </Text>
         </View>
 
         <View style={styles.iconsRow}>

@@ -1,6 +1,8 @@
 /**
- * GlassSurface — Live-configurable Frosted / Translucent / Solid surface
- * Reads user's Glass & Appearance settings from PreferencesContext.
+ * GlassSurface — Real Live Frosted / Translucent / Solid Glass Component
+ * - On Web: applies real CSS `backdropFilter: blur(Xpx) saturate(160%)` so live blur
+ *   and opacity sliders visibly morph in real time!
+ * - On Native (iOS/Android): drives expo-blur BlurView with live intensity.
  */
 import React from 'react';
 import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
@@ -28,22 +30,36 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
   const isDark = forceDark || theme.isDark;
 
   const effectiveIntensity =
-    intensity ?? Math.max(10, Math.min(80, prefs.glassIntensity));
+    intensity ?? Math.max(0, Math.min(100, prefs.glassIntensity));
 
   const bgColor = forceDark
     ? strong
-      ? 'rgba(28, 28, 34, 0.84)'
-      : 'rgba(20, 20, 25, 0.78)'
+      ? `rgba(26, 26, 34, ${Math.max(0.2, prefs.glassOpacity).toFixed(2)})`
+      : `rgba(18, 18, 24, ${Math.max(0.18, prefs.glassOpacity * 0.85).toFixed(2)})`
     : strong
     ? theme.glassStrongBg
     : theme.glassBg;
 
-  const borderColor = forceDark ? 'rgba(255, 255, 255, 0.14)' : theme.glassBorder;
-  const rimColor = prefs.glassSpecularRim
+  const borderColor = prefs.glassSpecularRim
     ? forceDark
       ? 'rgba(255, 255, 255, 0.22)'
+      : theme.glassBorder
+    : 'transparent';
+
+  const rimColor = prefs.glassSpecularRim
+    ? forceDark
+      ? 'rgba(255, 255, 255, 0.36)'
       : theme.glassRim
     : 'transparent';
+
+  const blurPx = Math.round((effectiveIntensity / 100) * 28);
+  const webBackdropStyle =
+    Platform.OS === 'web' && prefs.glassStyle === 'frosted' && blurPx > 0
+      ? ({
+          backdropFilter: `blur(${blurPx}px) saturate(165%)`,
+          WebkitBackdropFilter: `blur(${blurPx}px) saturate(165%)`,
+        } as any)
+      : undefined;
 
   return (
     <View
@@ -53,15 +69,17 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
           borderRadius,
           backgroundColor: bgColor,
           borderColor,
+          borderWidth: prefs.glassSpecularRim ? 1 : 0,
         },
+        webBackdropStyle,
         style,
       ]}
     >
-      {prefs.glassStyle === 'frosted' && (
+      {Platform.OS !== 'web' && prefs.glassStyle === 'frosted' && effectiveIntensity > 0 && (
         <BlurView
           intensity={
             Platform.OS === 'android'
-              ? Math.min(effectiveIntensity, 28)
+              ? Math.min(effectiveIntensity, 35)
               : effectiveIntensity
           }
           tint={isDark ? 'dark' : 'light'}
@@ -90,7 +108,6 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
 const styles = StyleSheet.create({
   wrapper: {
     overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth * 1.4,
     position: 'relative',
   },
   specularTopRim: {
@@ -98,6 +115,6 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 1,
+    height: 1.2,
   },
 });

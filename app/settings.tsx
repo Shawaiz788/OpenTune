@@ -1,21 +1,12 @@
 /**
- * Full-Fledged Multi-Page Settings Hub (Inspired by Square's Settings Architecture)
+ * Full-Fledged Multi-Page Settings Hub (Inspired by Square)
  *
- * Structure:
- * - Index Hub: Profile/Overview card + 2-column 24px tile grid (Appearance, Glass & Chrome,
- *   Playback, Lyrics, Storage & Downloads, About & Credits)
- * - Appearance Subpage: Theme (Dark / Light / System), Pure Black OLED, 8 Accent Swatches,
- *   Card Corner Radius, Compact Density, Ambient Player Backdrop
- * - Glass & Chrome Subpage: Live interactive Preview Stage (mini-player + tab capsule over
- *   colorful gradient canvas) + Glass Style, Blur Intensity, Film Opacity, Specular Rim,
- *   Floating Dock toggle, Reset Glass
- * - Playback Subpage: Audio Quality (Auto/High/Medium/Low + live BandwidthWatch status),
- *   Playback Speed, Sleep Timer, SponsorBlock, Next-Track Prefetch, Endless Radio Autoplay
- * - Lyrics Subpage: Font Size, Text Alignment, Auto-Scroll, Sync Offset Slider (-2s .. +2s)
- * - Storage & Downloads Subpage: Segmented Storage Breakdown bar, Clear Cache, Remove All Downloads
- * - About & Credits Subpage: Version, Engine overview, full Square (Lelonio/Square) attribution
+ * Every UI setting updates a LIVE preview stage AND transforms the Settings
+ * screen itself immediately (corners, text scale, compact density, OLED pure black,
+ * light/dark, accent, tinted surfaces, glass blur/opacity/rim, dock style, player cover style).
+ * Also includes Playlist Transfer (Spotify/YT/M3U) and Monthly Listening Recap!
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Linking,
@@ -33,14 +24,16 @@ import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
   ArrowDownToLine,
+  BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Compass,
   Disc3,
+  Download,
   ExternalLink,
   HardDrive,
-  Heart,
   HeartHandshake,
   Home,
   Info,
@@ -62,6 +55,9 @@ import {
   GlassStyleMode,
   LyricsAlignment,
   LyricsFontSize,
+  NavBarStyle,
+  PlayerCoverStyle,
+  TextSizePreset,
   ThemeMode,
   usePreferences,
 } from '../src/context/PreferencesContext';
@@ -71,8 +67,10 @@ import { useDownload } from '../src/context/DownloadContext';
 import { AudioQualityPreference } from '../src/services/bandwidth-watch';
 import { ApiCache } from '../src/services/cache';
 import { DownloadService } from '../src/services/download';
+import { ListeningRecap } from '../src/services/recap';
 import { GlassSurface } from '../src/components/common/GlassSurface';
 import { ScalePressable } from '../src/components/common/ScalePressable';
+import { ImportPlaylistModal } from '../src/components/library/ImportPlaylistModal';
 
 type SettingsPage =
   | 'index'
@@ -81,6 +79,7 @@ type SettingsPage =
   | 'playback'
   | 'lyrics'
   | 'storage'
+  | 'recap'
   | 'about';
 
 const PAGE_TITLES: Record<SettingsPage, string> = {
@@ -90,6 +89,7 @@ const PAGE_TITLES: Record<SettingsPage, string> = {
   playback: 'Playback',
   lyrics: 'Lyrics',
   storage: 'Downloads & Storage',
+  recap: 'Listening Recap',
   about: 'About & Credits',
 };
 
@@ -109,13 +109,24 @@ export default function SettingsScreen() {
 
   const [page, setPage] = useState<SettingsPage>('index');
   const [cacheMessage, setCacheMessage] = useState<string | null>(null);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [recap, setRecap] = useState<{
+    monthLabel: string;
+    totalMinutes: number;
+    totalPlays: number;
+    topTracks: { track: any; plays: number; listenedMs: number }[];
+    topArtists: { name: string; plays: number; minutes: number }[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (page === 'recap' || page === 'index') {
+      ListeningRecap.getCurrentMonthSummary().then(setRecap).catch(() => {});
+    }
+  }, [page]);
 
   const handleBack = () => {
-    if (page === 'index') {
-      router.back();
-    } else {
-      setPage('index');
-    }
+    if (page === 'index') router.back();
+    else setPage('index');
   };
 
   const handleClearCache = async () => {
@@ -128,9 +139,9 @@ export default function SettingsScreen() {
   const handleRemoveAllDownloads = () => {
     Alert.alert(
       'Remove all downloads?',
-      `This will delete ${downloadedTracks.length} offline track${
+      `Delete ${downloadedTracks.length} offline track${
         downloadedTracks.length === 1 ? '' : 's'
-      } from your device.`,
+      } from your device?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -151,6 +162,13 @@ export default function SettingsScreen() {
   );
   const downloadMb = (totalDownloadBytes / (1024 * 1024)).toFixed(1);
 
+  const fs = theme.fontScale;
+  const cardStyle = {
+    backgroundColor: theme.cardSurface,
+    borderColor: theme.border,
+    borderRadius: theme.cardRadius,
+  };
+
   const renderSegmentedRow = <T extends string | number>(
     options: { value: T; label: string }[],
     current: T,
@@ -159,7 +177,11 @@ export default function SettingsScreen() {
     <View
       style={[
         styles.segmentedWrap,
-        { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
+        {
+          backgroundColor: theme.surfaceSubtle,
+          borderColor: theme.border,
+          borderRadius: Math.max(8, theme.tileRadius),
+        },
       ]}
     >
       {options.map((opt) => {
@@ -169,6 +191,7 @@ export default function SettingsScreen() {
             key={String(opt.value)}
             style={[
               styles.segmentedBtn,
+              { borderRadius: Math.max(6, theme.tileRadius - 3) },
               active && { backgroundColor: theme.accent },
             ]}
             onPress={() => {
@@ -180,7 +203,10 @@ export default function SettingsScreen() {
             <Text
               style={[
                 styles.segmentedLabel,
-                { color: active ? theme.onAccent : theme.textSecondary },
+                {
+                  fontSize: 12.5 * fs,
+                  color: active ? theme.onAccent : theme.textSecondary,
+                },
                 active && { fontWeight: '700' },
               ]}
             >
@@ -202,12 +228,15 @@ export default function SettingsScreen() {
     <View
       style={[
         styles.settingRow,
+        { paddingVertical: prefs.compactMode ? 10 : 14 },
         !isFirst && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.divider },
       ]}
     >
       <View style={styles.rowTextWrap}>
-        <Text style={[styles.rowTitle, { color: theme.text }]}>{title}</Text>
-        <Text style={[styles.rowSubtitle, { color: theme.textSecondary }]}>{subtitle}</Text>
+        <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs }]}>{title}</Text>
+        <Text style={[styles.rowSubtitle, { color: theme.textSecondary, fontSize: 12.2 * fs }]}>
+          {subtitle}
+        </Text>
       </View>
       <Switch
         value={value}
@@ -216,7 +245,7 @@ export default function SettingsScreen() {
           onChange(v);
         }}
         trackColor={{
-          false: theme.isDark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.16)',
+          false: theme.isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.16)',
           true: theme.accent,
         }}
         thumbColor={value ? theme.onAccent : '#FFFFFF'}
@@ -244,9 +273,7 @@ export default function SettingsScreen() {
       {
         id: 'glass',
         title: 'Glass & Chrome',
-        meta: `${prefs.glassStyle.charAt(0).toUpperCase() + prefs.glassStyle.slice(1)} · ${
-          prefs.floatingNavBar ? 'Floating' : 'Classic'
-        }`,
+        meta: `${prefs.glassStyle} · ${Math.round(prefs.glassOpacity * 100)}% film`,
         icon: <Layers size={22} color={theme.accent} />,
       },
       {
@@ -264,33 +291,30 @@ export default function SettingsScreen() {
         icon: <Mic2 size={22} color={theme.accent} />,
       },
       {
+        id: 'recap',
+        title: 'Listening Recap',
+        meta: recap ? `${recap.totalMinutes} min · ${recap.totalPlays} plays` : 'Monthly stats',
+        icon: <BarChart3 size={22} color={theme.accent} />,
+      },
+      {
         id: 'storage',
         title: 'Storage',
         meta: `${downloadedTracks.length} offline · ${downloadMb} MB`,
         icon: <HardDrive size={22} color={theme.accent} />,
       },
-      {
-        id: 'about',
-        title: 'About & Credits',
-        meta: 'OpenTune v1.1 · Credits',
-        icon: <Info size={22} color={theme.accent} />,
-      },
     ];
 
     return (
       <>
-        {/* Top Library Overview Card (Square-style Account/Status Card) */}
-        <View
-          style={[
-            styles.profileCard,
-            { backgroundColor: theme.cardSurface, borderColor: theme.border },
-          ]}
-        >
+        {/* Profile + Quick Import Card */}
+        <View style={[styles.profileCard, cardStyle]}>
           <View style={[styles.profileAvatar, { backgroundColor: theme.accentSoft }]}>
             <Disc3 size={28} color={theme.accent} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.profileName, { color: theme.text }]}>OpenTune Studio</Text>
+            <Text style={[styles.profileName, { color: theme.text, fontSize: 17 * fs }]}>
+              OpenTune Studio
+            </Text>
             <Text style={[styles.profileMeta, { color: theme.textSecondary }]}>
               {likedTracks.length} liked · {customPlaylists.length} playlists ·{' '}
               {downloadedTracks.length} offline
@@ -301,15 +325,39 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        {/* 2-Column Rounded 24px Tile Grid (Square Settings Index) */}
+        {/* Direct Spotify / YouTube Playlist Transfer Banner */}
+        <ScalePressable
+          style={[
+            styles.importBanner,
+            {
+              backgroundColor: theme.accentSoft,
+              borderColor: theme.accentBorder,
+              borderRadius: theme.cardRadius,
+            },
+          ]}
+          onPress={() => setShowImportModal(true)}
+          scaleTo={0.98}
+        >
+          <View style={[styles.tileIconBadge, { backgroundColor: theme.accent }]}>
+            <Download size={20} color={theme.onAccent} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.profileName, { color: theme.text, fontSize: 15.5 * fs }]}>
+              Import Playlists from Spotify or YouTube
+            </Text>
+            <Text style={[styles.profileMeta, { color: theme.textSecondary }]}>
+              Paste a public playlist link or M3U tracklist — zero login needed
+            </Text>
+          </View>
+          <ChevronRight size={18} color={theme.accent} />
+        </ScalePressable>
+
+        {/* 2-Column Settings Grid */}
         <View style={styles.tileGrid}>
           {tiles.map((tile) => (
             <ScalePressable
               key={tile.id}
-              style={[
-                styles.hubTile,
-                { backgroundColor: theme.cardSurface, borderColor: theme.border },
-              ]}
+              style={[styles.hubTile, cardStyle, { minHeight: prefs.compactMode ? 108 : 128 }]}
               onPress={() => {
                 Haptics.selectionAsync().catch(() => {});
                 setPage(tile.id);
@@ -317,13 +365,20 @@ export default function SettingsScreen() {
               scaleTo={0.96}
             >
               <View style={styles.hubTileTop}>
-                <View style={[styles.tileIconBadge, { backgroundColor: theme.accentSoft }]}>
+                <View
+                  style={[
+                    styles.tileIconBadge,
+                    { backgroundColor: theme.accentSoft, borderRadius: theme.tileRadius },
+                  ]}
+                >
                   {tile.icon}
                 </View>
                 <ChevronRight size={16} color={theme.textSubdued} />
               </View>
               <View>
-                <Text style={[styles.hubTileTitle, { color: theme.text }]}>{tile.title}</Text>
+                <Text style={[styles.hubTileTitle, { color: theme.text, fontSize: 16 * fs }]}>
+                  {tile.title}
+                </Text>
                 <Text
                   style={[styles.hubTileMeta, { color: theme.textSecondary }]}
                   numberOfLines={1}
@@ -335,24 +390,126 @@ export default function SettingsScreen() {
           ))}
         </View>
 
-        <Text style={[styles.footerNote, { color: theme.textSubdued }]}>
-          OpenTune 1.1 · Streaming & UI inspired by Square
-        </Text>
+        {/* About & Credits Row */}
+        <ScalePressable
+          style={[styles.aboutRowCard, cardStyle]}
+          onPress={() => setPage('about')}
+          scaleTo={0.98}
+        >
+          <View
+            style={[
+              styles.tileIconBadge,
+              { backgroundColor: theme.accentSoft, borderRadius: theme.tileRadius },
+            ]}
+          >
+            <Info size={20} color={theme.accent} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.hubTileTitle, { color: theme.text, fontSize: 15.5 * fs }]}>
+              About & Credits
+            </Text>
+            <Text style={[styles.hubTileMeta, { color: theme.textSecondary }]}>
+              OpenTune 1.1 · Square inspiration & acknowledgements
+            </Text>
+          </View>
+          <ChevronRight size={17} color={theme.textSubdued} />
+        </ScalePressable>
       </>
     );
   };
 
   const renderAppearancePage = () => (
     <>
-      <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>THEME</Text>
+      {/* LIVE Interactive Appearance Preview Card — Every tap below morphs this immediately! */}
       <View
         style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
+          styles.liveAppearanceBox,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            borderRadius: theme.cardRadius,
+          },
         ]}
       >
+        <View style={styles.liveTopBar}>
+          <View>
+            <Text style={[styles.previewMiniEyebrow, { color: theme.accent }]}>LIVE UI PREVIEW</Text>
+            <Text
+              style={[
+                styles.liveHeading,
+                { color: theme.text, fontSize: 20 * fs },
+              ]}
+            >
+              Good evening
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.livePlayOrb,
+              { backgroundColor: theme.accent },
+            ]}
+          >
+            <Play size={15} color={theme.onAccent} fill={theme.onAccent} style={{ marginLeft: 2 }} />
+          </View>
+        </View>
+
+        <View style={styles.liveChipRow}>
+          <View style={[styles.liveChip, { backgroundColor: theme.accent }]}>
+            <Text style={[styles.liveChipText, { color: theme.onAccent }]}>For You</Text>
+          </View>
+          <View style={[styles.liveChip, { backgroundColor: theme.chipBg }]}>
+            <Text style={[styles.liveChipText, { color: theme.textSecondary }]}>Trending</Text>
+          </View>
+          <View style={[styles.liveChip, { backgroundColor: theme.chipBg }]}>
+            <Text style={[styles.liveChipText, { color: theme.textSecondary }]}>Artists</Text>
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.liveTrackCard,
+            {
+              backgroundColor: theme.cardSurface,
+              borderColor: theme.border,
+              borderRadius: theme.tileRadius,
+              paddingVertical: prefs.compactMode ? 7 : 11,
+            },
+          ]}
+        >
+          <LinearGradient
+            colors={['#0F766E', '#F59E0B']}
+            style={[
+              styles.liveThumb,
+              {
+                borderRadius:
+                  prefs.playerCoverStyle === 'vinyl'
+                    ? 999
+                    : prefs.cardCornerStyle === 'sharp'
+                    ? 3
+                    : theme.tileRadius - 3,
+              },
+            ]}
+          />
+          <View style={{ flex: 1 }}>
+            <Text
+              style={[
+                styles.liveTrackTitle,
+                { color: theme.accent, fontSize: 14 * fs },
+              ]}
+            >
+              After Hours
+            </Text>
+            <Text style={[styles.liveTrackArtist, { color: theme.textSecondary, fontSize: 11.5 * fs }]}>
+              The Weeknd · {prefs.playerCoverStyle.toUpperCase()} · {prefs.cardCornerStyle.toUpperCase()}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>THEME & SURFACE</Text>
+      <View style={[styles.sectionCard, cardStyle]}>
         <View style={styles.paddedBlock}>
-          <Text style={[styles.rowTitle, { color: theme.text, marginBottom: 10 }]}>
+          <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs, marginBottom: 10 }]}>
             Color Mode
           </Text>
           {renderSegmentedRow<ThemeMode>(
@@ -368,23 +525,22 @@ export default function SettingsScreen() {
 
         {renderToggleRow(
           'Pure Black (OLED)',
-          'Use true #000000 ground in dark mode instead of obsidian #0A0A0C.',
+          'Pitch black #000000 canvas with high-contrast hairline card borders.',
           prefs.pureBlack,
           (v) => updatePref('pureBlack', v)
+        )}
+
+        {renderToggleRow(
+          'Tinted Surface Cards',
+          'Subtly wash cards and borders with your chosen accent color.',
+          prefs.tintedSurfaces,
+          (v) => updatePref('tintedSurfaces', v)
         )}
       </View>
 
       <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>ACCENT COLOR</Text>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
-      >
+      <View style={[styles.sectionCard, cardStyle]}>
         <View style={styles.paddedBlock}>
-          <Text style={[styles.rowSubtitle, { color: theme.textSecondary, marginBottom: 14 }]}>
-            Monochrome keeps all chrome neutral so album covers remain the focus.
-          </Text>
           <View style={styles.swatchGrid}>
             {ACCENT_PRESETS.map((preset) => {
               const selected = prefs.accentId === preset.id;
@@ -430,31 +586,66 @@ export default function SettingsScreen() {
         </View>
       </View>
 
-      <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>LAYOUT & CORNERS</Text>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
-      >
+      <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>GEOMETRY & TYPOGRAPHY</Text>
+      <View style={[styles.sectionCard, cardStyle]}>
         <View style={styles.paddedBlock}>
-          <Text style={[styles.rowTitle, { color: theme.text, marginBottom: 10 }]}>
-            Artwork & Card Corners
+          <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs, marginBottom: 10 }]}>
+            Corner Geometry
           </Text>
           {renderSegmentedRow<CardCornerStyle>(
             [
-              { value: 'sharp', label: 'Sharp' },
+              { value: 'sharp', label: 'Sharp (4px)' },
               { value: 'rounded', label: 'Rounded' },
-              { value: 'soft', label: 'Soft' },
+              { value: 'soft', label: 'Soft (28px)' },
             ],
             prefs.cardCornerStyle,
             (v) => updatePref('cardCornerStyle', v)
           )}
         </View>
 
+        <View
+          style={[
+            styles.paddedBlock,
+            { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.divider },
+          ]}
+        >
+          <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs, marginBottom: 10 }]}>
+            Text Size
+          </Text>
+          {renderSegmentedRow<TextSizePreset>(
+            [
+              { value: 'small', label: 'Small' },
+              { value: 'default', label: 'Default' },
+              { value: 'large', label: 'Large' },
+            ],
+            prefs.textSize,
+            (v) => updatePref('textSize', v)
+          )}
+        </View>
+
+        <View
+          style={[
+            styles.paddedBlock,
+            { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.divider },
+          ]}
+        >
+          <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs, marginBottom: 10 }]}>
+            Full Player Artwork Style
+          </Text>
+          {renderSegmentedRow<PlayerCoverStyle>(
+            [
+              { value: 'rounded', label: 'Rounded' },
+              { value: 'square', label: 'Square' },
+              { value: 'vinyl', label: 'Vinyl Disc' },
+            ],
+            prefs.playerCoverStyle,
+            (v) => updatePref('playerCoverStyle', v)
+          )}
+        </View>
+
         {renderToggleRow(
           'Compact Density',
-          'Fit more tracks and playlists on screen with tighter vertical padding.',
+          'Smaller artwork cards and tighter vertical rows across Home, Library & Search.',
           prefs.compactMode,
           (v) => updatePref('compactMode', v)
         )}
@@ -471,31 +662,33 @@ export default function SettingsScreen() {
 
   const renderGlassPage = () => (
     <>
-      {/* Live Pinned-Style Glass Preview Stage (Square SettingsPage.Glass) */}
-      <View style={[styles.previewStage, { borderColor: theme.border }]}>
-        <LinearGradient
-          colors={['#1E3A5F', '#2E7D6B', '#C97B36', '#8F3A4D']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-        <Text style={styles.previewTag}>LIVE PREVIEW</Text>
+      {/* High-contrast striped color stage so Blur, Opacity, Style & Rim changes are 100% obvious! */}
+      <View
+        style={[
+          styles.previewStage,
+          { borderColor: theme.border, borderRadius: theme.cardRadius },
+        ]}
+      >
+        <View style={styles.previewStripes}>
+          <View style={[styles.stripe, { backgroundColor: '#E11D48' }]} />
+          <View style={[styles.stripe, { backgroundColor: '#F59E0B' }]} />
+          <View style={[styles.stripe, { backgroundColor: '#10B981' }]} />
+          <View style={[styles.stripe, { backgroundColor: '#0284C7' }]} />
+          <View style={[styles.stripe, { backgroundColor: '#4F46E5' }]} />
+        </View>
+        <Text style={styles.previewTag}>
+          LIVE GLASS PREVIEW · {prefs.glassStyle.toUpperCase()} · {Math.round(prefs.glassOpacity * 100)}%
+        </Text>
 
-        {/* Mini-player preview */}
-        <GlassSurface
-          style={styles.previewMini}
-          borderRadius={22}
-          intensity={prefs.glassIntensity}
-          strong
-        >
+        <GlassSurface style={styles.previewMini} borderRadius={22} strong>
           <View style={styles.previewMiniRow}>
-            <View style={[styles.previewArt, { borderRadius: Math.min(prefs.cardCornerStyle === 'sharp' ? 4 : 9, 10) }]} />
+            <View style={styles.previewArt} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.previewTitle, { color: theme.text }]} numberOfLines={1}>
                 Midnight City
               </Text>
               <Text style={[styles.previewSub, { color: theme.textSecondary }]} numberOfLines={1}>
-                M83 · Hurry Up, We&apos;re Dreaming
+                M83 · Live frosted preview
               </Text>
             </View>
             <SkipForward size={15} color={theme.text} />
@@ -503,11 +696,12 @@ export default function SettingsScreen() {
           </View>
         </GlassSurface>
 
-        {/* Tab bar preview */}
         <GlassSurface
-          style={styles.previewTabs}
-          borderRadius={prefs.floatingNavBar ? 26 : 12}
-          intensity={prefs.glassIntensity}
+          style={[
+            styles.previewTabs,
+            prefs.navBarStyle === 'compact' && { width: '72%', alignSelf: 'center' },
+          ]}
+          borderRadius={prefs.navBarStyle === 'classic' ? 8 : 28}
           strong
         >
           <View style={styles.previewTabRow}>
@@ -515,7 +709,7 @@ export default function SettingsScreen() {
               <Home size={16} color={theme.accent} />
             </View>
             <View style={styles.previewTabIcon}>
-              <Disc3 size={16} color={theme.textSecondary} />
+              <Compass size={16} color={theme.textSecondary} />
             </View>
             <View style={styles.previewTabIcon}>
               <Search size={16} color={theme.textSecondary} />
@@ -528,21 +722,16 @@ export default function SettingsScreen() {
       </View>
 
       <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>MATERIAL</Text>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
-      >
+      <View style={[styles.sectionCard, cardStyle]}>
         <View style={styles.paddedBlock}>
-          <Text style={[styles.rowTitle, { color: theme.text, marginBottom: 10 }]}>
-            Surface Style
+          <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs, marginBottom: 10 }]}>
+            Glass Surface Style
           </Text>
           {renderSegmentedRow<GlassStyleMode>(
             [
-              { value: 'frosted', label: 'Frosted' },
-              { value: 'translucent', label: 'Translucent' },
-              { value: 'solid', label: 'Solid' },
+              { value: 'frosted', label: 'Frosted Blur' },
+              { value: 'translucent', label: 'Clear Tint' },
+              { value: 'solid', label: 'Solid Matte' },
             ],
             prefs.glassStyle,
             (v) => updatePref('glassStyle', v)
@@ -556,15 +745,17 @@ export default function SettingsScreen() {
           ]}
         >
           <View style={styles.sliderHeader}>
-            <Text style={[styles.rowTitle, { color: theme.text }]}>Blur Frost</Text>
-            <Text style={[styles.sliderVal, { color: theme.textSecondary }]}>
+            <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs }]}>
+              Blur Frost
+            </Text>
+            <Text style={[styles.sliderVal, { color: theme.accent }]}>
               {Math.round(prefs.glassIntensity)}%
             </Text>
           </View>
           <Slider
-            minimumValue={10}
-            maximumValue={80}
-            step={2}
+            minimumValue={0}
+            maximumValue={100}
+            step={4}
             value={prefs.glassIntensity}
             minimumTrackTintColor={theme.accent}
             maximumTrackTintColor={theme.border}
@@ -580,14 +771,16 @@ export default function SettingsScreen() {
           ]}
         >
           <View style={styles.sliderHeader}>
-            <Text style={[styles.rowTitle, { color: theme.text }]}>Film Opacity</Text>
-            <Text style={[styles.sliderVal, { color: theme.textSecondary }]}>
+            <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs }]}>
+              Film Opacity
+            </Text>
+            <Text style={[styles.sliderVal, { color: theme.accent }]}>
               {Math.round(prefs.glassOpacity * 100)}%
             </Text>
           </View>
           <Slider
-            minimumValue={0.4}
-            maximumValue={0.95}
+            minimumValue={0.18}
+            maximumValue={0.96}
             step={0.02}
             value={prefs.glassOpacity}
             minimumTrackTintColor={theme.accent}
@@ -598,41 +791,40 @@ export default function SettingsScreen() {
         </View>
 
         {renderToggleRow(
-          'Specular Top Rim',
-          'Subtle hairline edge light along glass pills and sheets.',
+          'Specular Edge Highlight',
+          'Crisp light rim around floating dock, mini-player, and glass sheets.',
           prefs.glassSpecularRim,
           (v) => updatePref('glassSpecularRim', v)
         )}
       </View>
 
-      <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>CHROME LAYOUT</Text>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
-      >
-        {renderToggleRow(
-          'Floating Capsule Dock',
-          'Suspend the bottom navigation bar as a rounded pill instead of an edge-to-edge bar.',
-          prefs.floatingNavBar,
-          (v) => updatePref('floatingNavBar', v),
-          true
-        )}
+      <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>NAVIGATION DOCK</Text>
+      <View style={[styles.sectionCard, cardStyle]}>
+        <View style={styles.paddedBlock}>
+          <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs, marginBottom: 10 }]}>
+            Tab Bar Layout
+          </Text>
+          {renderSegmentedRow<NavBarStyle>(
+            [
+              { value: 'floating', label: 'Floating' },
+              { value: 'compact', label: 'Compact Pill' },
+              { value: 'classic', label: 'Classic Bar' },
+            ],
+            prefs.navBarStyle,
+            (v) => updatePref('navBarStyle', v)
+          )}
+        </View>
 
         {renderToggleRow(
           'Glass Mini-Player',
-          'Use live glass material behind the floating mini-player.',
+          'Apply frosted glass surface to the floating mini-player.',
           prefs.glassOnMiniPlayer,
           (v) => updatePref('glassOnMiniPlayer', v)
         )}
       </View>
 
       <TouchableOpacity
-        style={[
-          styles.actionRowBtn,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
+        style={[styles.actionRowBtn, cardStyle]}
         onPress={resetGlassPrefs}
         activeOpacity={0.75}
       >
@@ -647,15 +839,12 @@ export default function SettingsScreen() {
   const renderPlaybackPage = () => (
     <>
       <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>STREAMING QUALITY</Text>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
-      >
+      <View style={[styles.sectionCard, cardStyle]}>
         <View style={styles.paddedBlock}>
           <View style={styles.sliderHeader}>
-            <Text style={[styles.rowTitle, { color: theme.text }]}>Audio Bitrate</Text>
+            <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs }]}>
+              Audio Bitrate
+            </Text>
             {audioQuality === 'auto' && (
               <Text style={[styles.sliderVal, { color: theme.accent }]}>
                 Active: {effectiveQuality.toUpperCase()}
@@ -663,7 +852,7 @@ export default function SettingsScreen() {
             )}
           </View>
           <Text style={[styles.rowSubtitle, { color: theme.textSecondary, marginBottom: 12 }]}>
-            Auto monitors real load latency and stalls, stepping down on slow networks.
+            Auto monitors real load latency and stalls, stepping down smoothly on slow networks.
           </Text>
           {renderSegmentedRow<AudioQualityPreference>(
             [
@@ -679,14 +868,9 @@ export default function SettingsScreen() {
       </View>
 
       <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>LISTENING CONTROLS</Text>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
-      >
+      <View style={[styles.sectionCard, cardStyle]}>
         <View style={styles.paddedBlock}>
-          <Text style={[styles.rowTitle, { color: theme.text, marginBottom: 10 }]}>
+          <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs, marginBottom: 10 }]}>
             Playback Speed
           </Text>
           {renderSegmentedRow<number>(
@@ -710,7 +894,9 @@ export default function SettingsScreen() {
           <View style={styles.sliderHeader}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Clock size={15} color={theme.accent} />
-              <Text style={[styles.rowTitle, { color: theme.text }]}>Sleep Timer</Text>
+              <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs }]}>
+                Sleep Timer
+              </Text>
             </View>
             <Text style={[styles.sliderVal, { color: theme.textSecondary }]}>
               {sleepTimerMinutes > 0 ? `${sleepTimerMinutes} min` : 'Off'}
@@ -747,7 +933,7 @@ export default function SettingsScreen() {
 
         {renderToggleRow(
           'Endless Radio Autoplay',
-          'Automatically queue related tracks when your current queue finishes.',
+          'Automatically queue related tracks when your current queue ends.',
           prefs.autoplayRadio,
           (v) => updatePref('autoplayRadio', v)
         )}
@@ -758,14 +944,9 @@ export default function SettingsScreen() {
   const renderLyricsPage = () => (
     <>
       <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>DISPLAY</Text>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
-      >
+      <View style={[styles.sectionCard, cardStyle]}>
         <View style={styles.paddedBlock}>
-          <Text style={[styles.rowTitle, { color: theme.text, marginBottom: 10 }]}>
+          <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs, marginBottom: 10 }]}>
             Lyrics Font Size
           </Text>
           {renderSegmentedRow<LyricsFontSize>(
@@ -785,7 +966,7 @@ export default function SettingsScreen() {
             { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.divider },
           ]}
         >
-          <Text style={[styles.rowTitle, { color: theme.text, marginBottom: 10 }]}>
+          <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs, marginBottom: 10 }]}>
             Text Alignment
           </Text>
           {renderSegmentedRow<LyricsAlignment>(
@@ -800,29 +981,26 @@ export default function SettingsScreen() {
 
         {renderToggleRow(
           'Auto-Scroll Synced Lyrics',
-          'Smoothly keep the active singing line centered during playback.',
+          'Keep the active singing line smoothly centered during playback.',
           prefs.lyricsAutoScroll,
           (v) => updatePref('lyricsAutoScroll', v)
         )}
       </View>
 
       <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>TIMING</Text>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
-      >
+      <View style={[styles.sectionCard, cardStyle]}>
         <View style={styles.sliderRow}>
           <View style={styles.sliderHeader}>
-            <Text style={[styles.rowTitle, { color: theme.text }]}>Sync Delay Offset</Text>
+            <Text style={[styles.rowTitle, { color: theme.text, fontSize: 15 * fs }]}>
+              Sync Delay Offset
+            </Text>
             <Text style={[styles.sliderVal, { color: theme.accent }]}>
               {prefs.lyricsOffsetMs >= 0 ? '+' : ''}
               {(prefs.lyricsOffsetMs / 1000).toFixed(2)}s
             </Text>
           </View>
           <Text style={[styles.rowSubtitle, { color: theme.textSecondary, marginBottom: 6 }]}>
-            Compensate for Bluetooth headphone latency when reading synced lyrics.
+            Adjust for Bluetooth headphone audio latency.
           </Text>
           <Slider
             minimumValue={-2000}
@@ -839,6 +1017,93 @@ export default function SettingsScreen() {
     </>
   );
 
+  const renderRecapPage = () => (
+    <>
+      <View style={[styles.sectionCard, cardStyle]}>
+        <View style={styles.paddedBlock}>
+          <Text style={[styles.previewMiniEyebrow, { color: theme.accent }]}>
+            {(recap?.monthLabel || 'THIS MONTH').toUpperCase()}
+          </Text>
+          <View style={styles.recapStatsRow}>
+            <View style={styles.recapStatBox}>
+              <Text style={[styles.storageBigNum, { color: theme.text }]}>
+                {recap?.totalMinutes ?? 0}
+              </Text>
+              <Text style={[styles.rowSubtitle, { color: theme.textSecondary }]}>
+                Minutes listened
+              </Text>
+            </View>
+            <View style={styles.recapStatBox}>
+              <Text style={[styles.storageBigNum, { color: theme.text }]}>
+                {recap?.totalPlays ?? 0}
+              </Text>
+              <Text style={[styles.rowSubtitle, { color: theme.textSecondary }]}>
+                Tracks played
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+
+      <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>TOP SONGS THIS MONTH</Text>
+      <View style={[styles.sectionCard, cardStyle]}>
+        {recap && recap.topTracks.length > 0 ? (
+          recap.topTracks.map((entry, idx) => (
+            <View
+              key={entry.track.id}
+              style={[
+                styles.settingRow,
+                idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.divider },
+              ]}
+            >
+              <Text style={[styles.recapRank, { color: theme.accent }]}>{idx + 1}</Text>
+              <View style={styles.rowTextWrap}>
+                <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={1}>
+                  {entry.track.title}
+                </Text>
+                <Text style={[styles.rowSubtitle, { color: theme.textSecondary }]} numberOfLines={1}>
+                  {entry.track.artist}
+                </Text>
+              </View>
+              <Text style={[styles.sliderVal, { color: theme.textSecondary }]}>
+                {entry.plays}×
+              </Text>
+            </View>
+          ))
+        ) : (
+          <View style={styles.paddedBlock}>
+            <Text style={[styles.rowSubtitle, { color: theme.textSecondary }]}>
+              Play songs to build your monthly listening recap automatically.
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {recap && recap.topArtists.length > 0 && (
+        <>
+          <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>TOP ARTISTS</Text>
+          <View style={[styles.sectionCard, cardStyle]}>
+            {recap.topArtists.map((a, idx) => (
+              <View
+                key={a.name}
+                style={[
+                  styles.settingRow,
+                  idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.divider },
+                ]}
+              >
+                <Text style={[styles.recapRank, { color: theme.accent }]}>{idx + 1}</Text>
+                <Text style={[styles.rowTitle, { color: theme.text, flex: 1 }]}>{a.name}</Text>
+                <Text style={[styles.sliderVal, { color: theme.textSecondary }]}>
+                  {a.plays} plays · {a.minutes}m
+                </Text>
+              </View>
+            ))}
+          </View>
+        </>
+      )}
+    </>
+  );
+
   const renderStoragePage = () => {
     const musicRatio = downloadedTracks.length > 0 ? 0.72 : 0.08;
     const cacheRatio = 0.22;
@@ -846,12 +1111,7 @@ export default function SettingsScreen() {
     return (
       <>
         <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>STORAGE BREAKDOWN</Text>
-        <View
-          style={[
-            styles.sectionCard,
-            { backgroundColor: theme.cardSurface, borderColor: theme.border },
-          ]}
-        >
+        <View style={[styles.sectionCard, cardStyle]}>
           <View style={styles.paddedBlock}>
             <Text style={[styles.storageBigNum, { color: theme.text }]}>{downloadMb} MB</Text>
             <Text style={[styles.rowSubtitle, { color: theme.textSecondary, marginBottom: 14 }]}>
@@ -859,7 +1119,6 @@ export default function SettingsScreen() {
               stored locally
             </Text>
 
-            {/* Segmented Storage Capsule Bar (Square StorageChart) */}
             <View style={[styles.storageBarTrack, { backgroundColor: theme.surfaceSubtle }]}>
               <View
                 style={[
@@ -895,10 +1154,7 @@ export default function SettingsScreen() {
 
         <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>MAINTENANCE</Text>
         <TouchableOpacity
-          style={[
-            styles.actionRowBtn,
-            { backgroundColor: theme.cardSurface, borderColor: theme.border },
-          ]}
+          style={[styles.actionRowBtn, cardStyle]}
           onPress={handleClearCache}
           activeOpacity={0.75}
         >
@@ -920,6 +1176,7 @@ export default function SettingsScreen() {
               {
                 backgroundColor: 'rgba(239, 68, 68, 0.12)',
                 borderColor: 'rgba(239, 68, 68, 0.3)',
+                borderRadius: theme.cardRadius,
                 marginTop: 10,
               },
             ]}
@@ -934,10 +1191,7 @@ export default function SettingsScreen() {
         )}
 
         <TouchableOpacity
-          style={[
-            styles.actionRowBtn,
-            { backgroundColor: theme.cardSurface, borderColor: theme.border, marginTop: 10 },
-          ]}
+          style={[styles.actionRowBtn, cardStyle, { marginTop: 10 }]}
           onPress={() => {
             resetAllPrefs();
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -955,12 +1209,7 @@ export default function SettingsScreen() {
 
   const renderAboutPage = () => (
     <>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
-      >
+      <View style={[styles.sectionCard, cardStyle]}>
         <View style={styles.paddedBlock}>
           <Text style={[styles.aboutVersion, { color: theme.text }]}>OpenTune 1.1</Text>
           <Text style={[styles.rowSubtitle, { color: theme.textSecondary, marginTop: 4 }]}>
@@ -973,24 +1222,19 @@ export default function SettingsScreen() {
       <Text style={[styles.groupLabel, { color: theme.textSubdued }]}>
         CREDITS & INSPIRATION
       </Text>
-      <View
-        style={[
-          styles.sectionCard,
-          { backgroundColor: theme.cardSurface, borderColor: theme.border },
-        ]}
-      >
+      <View style={[styles.sectionCard, cardStyle]}>
         <View style={styles.paddedBlock}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <Sparkles size={17} color={theme.accent} />
-            <Text style={[styles.rowTitle, { color: theme.text, fontSize: 16 }]}>
+            <Text style={[styles.rowTitle, { color: theme.text, fontSize: 16 * fs }]}>
               Inspired by Square
             </Text>
           </View>
           <Text style={[styles.creditCopy, { color: theme.textSecondary }]}>
             OpenTune&apos;s multi-client InnerTube streaming resolver, 403 warm-up probing,
             BandwidthWatch adaptive bitrate stepping, position-preserving error recovery,
-            SponsorBlock skipping, neutral-ground visual system, and modular Settings experience
-            are inspired by{' '}
+            SponsorBlock skipping, SongCounterparts edit-type matching, neutral-ground visual
+            system, and modular Settings hub are inspired by{' '}
             <Text style={{ color: theme.text, fontWeight: '700' }}>Square</Text> by{' '}
             <Text style={{ color: theme.text, fontWeight: '700' }}>Lelonio</Text> (GPL-3.0). All
             code in OpenTune is an independent clean-room TypeScript implementation.
@@ -1021,8 +1265,8 @@ export default function SettingsScreen() {
             Ecosystem Acknowledgements
           </Text>
           <Text style={[styles.creditCopy, { color: theme.textSecondary }]}>
-            Metrolist InnerTube client patterns · LRCLIB synchronized lyrics · SponsorBlock
-            music_offtopic · Expo Audio & React Native.
+            Metrolist InnerTube client specs · LRCLIB synced lyrics · SponsorBlock music_offtopic ·
+            Expo Audio & React Native.
           </Text>
         </View>
       </View>
@@ -1034,7 +1278,6 @@ export default function SettingsScreen() {
       style={[styles.container, { backgroundColor: theme.background }]}
       edges={['top', 'bottom']}
     >
-      {/* Square-style Settings Header: circular back button + displayLarge title */}
       <View style={styles.header}>
         <TouchableOpacity
           onPress={handleBack}
@@ -1046,7 +1289,10 @@ export default function SettingsScreen() {
         >
           <ChevronLeft size={22} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
+        <Text
+          style={[styles.headerTitle, { color: theme.text, fontSize: 30 * fs }]}
+          numberOfLines={1}
+        >
           {PAGE_TITLES[page]}
         </Text>
       </View>
@@ -1061,9 +1307,16 @@ export default function SettingsScreen() {
         {page === 'glass' && renderGlassPage()}
         {page === 'playback' && renderPlaybackPage()}
         {page === 'lyrics' && renderLyricsPage()}
+        {page === 'recap' && renderRecapPage()}
         {page === 'storage' && renderStoragePage()}
         {page === 'about' && renderAboutPage()}
       </ScrollView>
+
+      <ImportPlaylistModal
+        visible={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        onImported={(id) => router.push(`/playlist/${id}` as any)}
+      />
     </SafeAreaView>
   );
 }
@@ -1089,7 +1342,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 30,
     fontWeight: '700',
     letterSpacing: -1.0,
     flex: 1,
@@ -1104,27 +1356,33 @@ const styles = StyleSheet.create({
   profileCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
-    padding: 16,
-    marginBottom: 14,
+    padding: 15,
+    marginBottom: 12,
     gap: 14,
   },
+  importBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 14,
+    marginBottom: 14,
+    gap: 12,
+  },
   profileAvatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     alignItems: 'center',
     justifyContent: 'center',
   },
   profileName: {
-    fontSize: 17,
     fontWeight: '700',
-    letterSpacing: -0.3,
+    letterSpacing: -0.25,
     marginBottom: 2,
   },
   profileMeta: {
-    fontSize: 12.5,
+    fontSize: 12.2,
   },
   enginePill: {
     paddingHorizontal: 10,
@@ -1144,11 +1402,17 @@ const styles = StyleSheet.create({
   },
   hubTile: {
     width: '48.3%',
-    minHeight: 130,
-    borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
-    padding: 16,
+    padding: 15,
     justifyContent: 'space-between',
+  },
+  aboutRowCard: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 14,
+    gap: 12,
   },
   hubTileTop: {
     flexDirection: 'row',
@@ -1156,25 +1420,79 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   tileIconBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   hubTileTitle: {
-    fontSize: 16,
     fontWeight: '700',
     letterSpacing: -0.2,
-    marginBottom: 3,
+    marginBottom: 2,
   },
   hubTileMeta: {
     fontSize: 12,
   },
-  footerNote: {
-    textAlign: 'center',
-    fontSize: 12,
-    marginTop: 28,
+  liveAppearanceBox: {
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 16,
+    marginBottom: 6,
+  },
+  liveTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  previewMiniEyebrow: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1.3,
+    marginBottom: 2,
+  },
+  liveHeading: {
+    fontWeight: '700',
+    letterSpacing: -0.6,
+  },
+  livePlayOrb: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveChipRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginBottom: 12,
+  },
+  liveChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  liveChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  liveTrackCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 11,
+  },
+  liveThumb: {
+    width: 38,
+    height: 38,
+  },
+  liveTrackTitle: {
+    fontWeight: '700',
+    marginBottom: 1,
+  },
+  liveTrackArtist: {
+    fontWeight: '500',
   },
   groupLabel: {
     fontSize: 10.5,
@@ -1185,50 +1503,43 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   sectionCard: {
-    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   paddedBlock: {
-    padding: 16,
+    padding: 15,
   },
   settingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    gap: 14,
+    paddingHorizontal: 15,
+    gap: 12,
   },
   rowTextWrap: {
     flex: 1,
   },
   rowTitle: {
-    fontSize: 15,
     fontWeight: '600',
     letterSpacing: -0.15,
   },
   rowSubtitle: {
-    fontSize: 12.5,
     lineHeight: 17,
     marginTop: 2,
   },
   segmentedWrap: {
     flexDirection: 'row',
     padding: 3,
-    borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 3,
   },
   segmentedBtn: {
     flex: 1,
     paddingVertical: 8,
-    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   segmentedLabel: {
-    fontSize: 12.5,
     fontWeight: '600',
   },
   swatchGrid: {
@@ -1261,26 +1572,38 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   previewStage: {
-    height: 176,
-    borderRadius: 24,
+    height: 186,
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
     padding: 14,
     justifyContent: 'flex-end',
-    gap: 8,
+    gap: 9,
     marginBottom: 4,
+  },
+  previewStripes: {
+    ...StyleSheet.absoluteFillObject,
+    flexDirection: 'row',
+  },
+  stripe: {
+    flex: 1,
+    height: '100%',
   },
   previewTag: {
     position: 'absolute',
-    top: 12,
-    left: 14,
-    color: 'rgba(255,255,255,0.85)',
-    fontSize: 10,
+    top: 10,
+    left: 12,
+    color: '#FFFFFF',
+    backgroundColor: 'rgba(0,0,0,0.42)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    overflow: 'hidden',
+    fontSize: 9.5,
     fontWeight: '700',
-    letterSpacing: 1.3,
+    letterSpacing: 1.1,
   },
   previewMini: {
-    height: 48,
+    height: 50,
     paddingHorizontal: 10,
     justifyContent: 'center',
   },
@@ -1291,6 +1614,7 @@ const styles = StyleSheet.create({
   previewArt: {
     width: 32,
     height: 32,
+    borderRadius: 8,
     backgroundColor: '#F5B041',
     marginRight: 10,
   },
@@ -1323,8 +1647,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sliderRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
   },
   sliderHeader: {
     flexDirection: 'row',
@@ -1343,13 +1667,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 9,
-    paddingVertical: 15,
-    borderRadius: 18,
+    paddingVertical: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
   actionRowBtnText: {
     fontSize: 14.5,
     fontWeight: '600',
+  },
+  recapStatsRow: {
+    flexDirection: 'row',
+    gap: 20,
+    marginTop: 8,
+  },
+  recapStatBox: {
+    flex: 1,
+  },
+  recapRank: {
+    fontSize: 16,
+    fontWeight: '800',
+    width: 20,
+    textAlign: 'center',
   },
   storageBigNum: {
     fontSize: 32,

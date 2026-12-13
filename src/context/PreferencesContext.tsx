@@ -1,11 +1,10 @@
 /**
  * Global Appearance, Glass, Playback & Lyrics Preferences Context
  *
- * Inspired by Square's deep customization suite (https://github.com/Lelonio/Square):
- * - Neutral ground rule: flat obsidian (#0A0A0C), Pure Black OLED (#000000), or soft paper Light (#F1F1F5)
- * - Monochrome-first accent with 8 curated optional swatches (no forced purple)
- * - Live Glass material controls, card radius, density, lyrics layout & sync offset,
- *   SponsorBlock, prefetching, autoplay, playback rate, and sleep timer
+ * Every visual setting produces an immediate, unmistakable live change across
+ * the entire app (Dark / Light / Pure Black OLED, 8 Accents, Tinted Surfaces,
+ * Sharp / Rounded / Soft corners, Text Scale, Compact Density, Glass Material/Blur/Opacity/Rim,
+ * Dock Style, and Player Artwork Style).
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useColorScheme } from 'react-native';
@@ -23,6 +22,9 @@ export type AccentId =
   | 'silver';
 export type GlassStyleMode = 'frosted' | 'translucent' | 'solid';
 export type CardCornerStyle = 'sharp' | 'rounded' | 'soft';
+export type TextSizePreset = 'small' | 'default' | 'large';
+export type PlayerCoverStyle = 'rounded' | 'square' | 'vinyl';
+export type NavBarStyle = 'floating' | 'compact' | 'classic';
 export type LyricsFontSize = 'compact' | 'standard' | 'large';
 export type LyricsAlignment = 'left' | 'center';
 export type LibraryViewMode = 'grid' | 'list';
@@ -49,7 +51,7 @@ export const ACCENT_PRESETS: AccentPreset[] = [
     id: 'coral',
     label: 'Coral',
     dark: '#FF6B6B',
-    light: '#E03E3E',
+    light: '#DC2626',
     onAccentDark: '#0A0A0C',
     onAccentLight: '#FFFFFF',
   },
@@ -65,7 +67,7 @@ export const ACCENT_PRESETS: AccentPreset[] = [
     id: 'emerald',
     label: 'Emerald',
     dark: '#34D399',
-    light: '#0D9668',
+    light: '#059669',
     onAccentDark: '#0A0A0C',
     onAccentLight: '#FFFFFF',
   },
@@ -108,45 +110,53 @@ export interface AppPreferences {
   themeMode: ThemeMode;
   pureBlack: boolean;
   accentId: AccentId;
+  tintedSurfaces: boolean;
   cardCornerStyle: CardCornerStyle;
+  textSize: TextSizePreset;
   compactMode: boolean;
+  playerCoverStyle: PlayerCoverStyle;
   showAmbientPlayerBackdrop: boolean;
   libraryViewMode: LibraryViewMode;
 
   // Glass & Chrome
   glassStyle: GlassStyleMode;
-  glassIntensity: number; // 10..80
-  glassOpacity: number; // 0.35..0.95
+  glassIntensity: number; // 0..100
+  glassOpacity: number; // 0.15..0.96
   glassSpecularRim: boolean;
-  floatingNavBar: boolean;
+  navBarStyle: NavBarStyle;
+  floatingNavBar: boolean; // kept in sync with navBarStyle !== 'classic'
   glassOnMiniPlayer: boolean;
 
   // Playback & Streaming
   sponsorBlockEnabled: boolean;
   autoplayRadio: boolean;
   prefetchNextTrack: boolean;
-  playbackSpeed: number; // 0.75 | 1 | 1.25 | 1.5
+  playbackSpeed: number;
 
   // Lyrics
   lyricsFontSize: LyricsFontSize;
   lyricsAlign: LyricsAlignment;
   lyricsAutoScroll: boolean;
-  lyricsOffsetMs: number; // -2000..2000
+  lyricsOffsetMs: number;
 }
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
   themeMode: 'dark',
   pureBlack: false,
   accentId: 'monochrome',
+  tintedSurfaces: false,
   cardCornerStyle: 'rounded',
+  textSize: 'default',
   compactMode: false,
+  playerCoverStyle: 'rounded',
   showAmbientPlayerBackdrop: true,
   libraryViewMode: 'grid',
 
   glassStyle: 'frosted',
-  glassIntensity: 48,
-  glassOpacity: 0.78,
+  glassIntensity: 52,
+  glassOpacity: 0.64,
   glassSpecularRim: true,
+  navBarStyle: 'floating',
   floatingNavBar: true,
   glassOnMiniPlayer: true,
 
@@ -190,9 +200,11 @@ export interface DynamicTheme {
   success: string;
   cardRadius: number;
   tileRadius: number;
+  fontScale: number;
+  rowPadV: number;
 }
 
-const STORAGE_KEY = '@opentune_preferences_v2';
+const STORAGE_KEY = '@opentune_preferences_v3';
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
@@ -234,7 +246,12 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const updatePref = useCallback(
     <K extends keyof AppPreferences>(key: K, value: AppPreferences[K]) => {
       setPrefs((prev) => {
-        const next = { ...prev, [key]: value };
+        const next: AppPreferences = { ...prev, [key]: value };
+        if (key === 'navBarStyle') {
+          next.floatingNavBar = value !== 'classic';
+        } else if (key === 'floatingNavBar') {
+          next.navBarStyle = value ? 'floating' : 'classic';
+        }
         persist(next);
         return next;
       });
@@ -250,6 +267,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
         glassIntensity: DEFAULT_PREFERENCES.glassIntensity,
         glassOpacity: DEFAULT_PREFERENCES.glassOpacity,
         glassSpecularRim: DEFAULT_PREFERENCES.glassSpecularRim,
+        navBarStyle: DEFAULT_PREFERENCES.navBarStyle,
         floatingNavBar: DEFAULT_PREFERENCES.floatingNavBar,
         glassOnMiniPlayer: DEFAULT_PREFERENCES.glassOnMiniPlayer,
       };
@@ -273,31 +291,62 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const accent = isDark ? preset.dark : preset.light;
     const onAccent = isDark ? preset.onAccentDark : preset.onAccentLight;
 
-    const background = isDark ? (prefs.pureBlack ? '#000000' : '#0A0A0C') : '#F1F1F5';
-    const surface = isDark ? (prefs.pureBlack ? '#0D0D10' : '#131317') : '#FFFFFF';
-    const surfaceRaised = isDark ? '#1B1B20' : '#E7E7EE';
-    const surfaceSubtle = isDark ? 'rgba(247, 248, 250, 0.045)' : 'rgba(21, 22, 26, 0.04)';
-    const cardSurface = isDark ? 'rgba(247, 248, 250, 0.07)' : 'rgba(21, 22, 26, 0.06)';
-    const groupSurface = isDark ? 'rgba(247, 248, 250, 0.045)' : 'rgba(21, 22, 26, 0.038)';
+    // Clear, unmistakable contrast between Obsidian Dark (#111116), Pure Black OLED (#000000), and Light (#F2F2F7)
+    const background = isDark ? (prefs.pureBlack ? '#000000' : '#111116') : '#F2F2F7';
+    const surface = isDark ? (prefs.pureBlack ? '#09090B' : '#191920') : '#FFFFFF';
+    const surfaceRaised = isDark ? (prefs.pureBlack ? '#141418' : '#23232C') : '#E5E5EE';
+    const surfaceSubtle = isDark
+      ? prefs.pureBlack
+        ? 'rgba(255, 255, 255, 0.04)'
+        : 'rgba(255, 255, 255, 0.055)'
+      : 'rgba(21, 22, 26, 0.045)';
 
-    const glassAlpha =
+    // Optional tinted surfaces subtly tint card containers with user's accent color!
+    const useTint = prefs.tintedSurfaces && prefs.accentId !== 'monochrome';
+    const cardSurface = useTint
+      ? hexToRgba(accent, isDark ? 0.12 : 0.09)
+      : isDark
+      ? prefs.pureBlack
+        ? '#0B0B0E'
+        : '#1A1A22'
+      : '#FFFFFF';
+
+    const groupSurface = isDark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(21, 22, 26, 0.04)';
+
+    const border = useTint
+      ? hexToRgba(accent, isDark ? 0.28 : 0.24)
+      : isDark
+      ? prefs.pureBlack
+        ? 'rgba(255, 255, 255, 0.16)'
+        : 'rgba(255, 255, 255, 0.09)'
+      : 'rgba(21, 22, 26, 0.09)';
+
+    // Unclamped glass alpha so Film Opacity slider creates an instant visible shift!
+    const rawAlpha = Math.max(0.14, Math.min(0.96, prefs.glassOpacity));
+    const effectiveAlpha =
       prefs.glassStyle === 'solid'
-        ? 0.96
+        ? 0.98
         : prefs.glassStyle === 'translucent'
-        ? Math.min(0.88, prefs.glassOpacity)
-        : Math.min(0.86, prefs.glassOpacity);
+        ? Math.max(0.12, rawAlpha * 0.72)
+        : rawAlpha;
 
     const glassBg = isDark
-      ? `rgba(22, 22, 26, ${glassAlpha})`
-      : `rgba(248, 248, 251, ${Math.min(0.95, glassAlpha + 0.08)})`;
+      ? `rgba(20, 20, 26, ${effectiveAlpha.toFixed(2)})`
+      : `rgba(252, 252, 255, ${Math.min(0.97, effectiveAlpha + 0.06).toFixed(2)})`;
     const glassStrongBg = isDark
-      ? `rgba(30, 30, 36, ${Math.min(0.96, glassAlpha + 0.06)})`
-      : `rgba(255, 255, 255, ${Math.min(0.97, glassAlpha + 0.1)})`;
+      ? `rgba(26, 26, 34, ${Math.min(0.98, effectiveAlpha + 0.06).toFixed(2)})`
+      : `rgba(255, 255, 255, ${Math.min(0.98, effectiveAlpha + 0.08).toFixed(2)})`;
 
+    // Dramatic corner radius steps so Sharp / Rounded / Soft transforms the whole UI!
     const cardRadius =
-      prefs.cardCornerStyle === 'sharp' ? 8 : prefs.cardCornerStyle === 'soft' ? 24 : 18;
+      prefs.cardCornerStyle === 'sharp' ? 4 : prefs.cardCornerStyle === 'soft' ? 28 : 16;
     const tileRadius =
-      prefs.cardCornerStyle === 'sharp' ? 6 : prefs.cardCornerStyle === 'soft' ? 20 : 14;
+      prefs.cardCornerStyle === 'sharp' ? 4 : prefs.cardCornerStyle === 'soft' ? 22 : 13;
+
+    const fontScale =
+      prefs.textSize === 'small' ? 0.88 : prefs.textSize === 'large' ? 1.13 : 1.0;
+
+    const rowPadV = prefs.compactMode ? 6 : 11;
 
     return {
       isDark,
@@ -307,24 +356,28 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
       surfaceSubtle,
       cardSurface,
       groupSurface,
-      text: isDark ? '#F7F8FA' : '#15161A',
-      textSecondary: isDark ? 'rgba(247, 248, 250, 0.64)' : 'rgba(21, 22, 26, 0.62)',
-      textSubdued: isDark ? 'rgba(247, 248, 250, 0.42)' : 'rgba(21, 22, 26, 0.42)',
-      border: isDark ? 'rgba(247, 248, 250, 0.09)' : 'rgba(21, 22, 26, 0.09)',
-      divider: isDark ? 'rgba(247, 248, 250, 0.07)' : 'rgba(21, 22, 26, 0.07)',
+      text: isDark ? '#F7F8FA' : '#141519',
+      textSecondary: isDark ? 'rgba(247, 248, 250, 0.66)' : 'rgba(20, 21, 25, 0.62)',
+      textSubdued: isDark ? 'rgba(247, 248, 250, 0.42)' : 'rgba(20, 21, 25, 0.44)',
+      border,
+      divider: isDark ? 'rgba(247, 248, 250, 0.08)' : 'rgba(20, 21, 25, 0.08)',
       accent,
       onAccent,
-      accentSoft: hexToRgba(accent, isDark ? 0.15 : 0.12),
-      accentBorder: hexToRgba(accent, isDark ? 0.34 : 0.28),
+      accentSoft: hexToRgba(accent, isDark ? 0.18 : 0.14),
+      accentBorder: hexToRgba(accent, isDark ? 0.44 : 0.34),
       glassBg,
       glassStrongBg,
-      glassBorder: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(21, 22, 26, 0.10)',
-      glassRim: prefs.glassSpecularRim
+      glassBorder: prefs.glassSpecularRim
         ? isDark
           ? 'rgba(255, 255, 255, 0.22)'
-          : 'rgba(255, 255, 255, 0.85)'
+          : 'rgba(20, 21, 25, 0.14)'
         : 'transparent',
-      chipBg: isDark ? 'rgba(247, 248, 250, 0.08)' : 'rgba(21, 22, 26, 0.065)',
+      glassRim: prefs.glassSpecularRim
+        ? isDark
+          ? 'rgba(255, 255, 255, 0.38)'
+          : 'rgba(255, 255, 255, 0.95)'
+        : 'transparent',
+      chipBg: isDark ? 'rgba(247, 248, 250, 0.09)' : 'rgba(20, 21, 25, 0.07)',
       chipActiveBg: accent,
       chipActiveText: onAccent,
       heart: '#FF4D6D',
@@ -332,6 +385,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
       success: '#22C55E',
       cardRadius,
       tileRadius,
+      fontScale,
+      rowPadV,
     };
   }, [prefs, systemScheme]);
 

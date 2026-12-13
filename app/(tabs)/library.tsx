@@ -19,11 +19,13 @@ import {
   ChevronRight,
   LayoutGrid,
   List,
+  Download,
 } from 'lucide-react-native';
 import { usePreferences } from '../../src/context/PreferencesContext';
 import { useLibrary } from '../../src/context/LibraryContext';
 import { useDownload } from '../../src/context/DownloadContext';
 import { CreatePlaylistModal } from '../../src/components/library/CreatePlaylistModal';
+import { ImportPlaylistModal } from '../../src/components/library/ImportPlaylistModal';
 import { TrackRow } from '../../src/components/common/TrackRow';
 import { ScalePressable } from '../../src/components/common/ScalePressable';
 
@@ -40,6 +42,7 @@ export default function LibraryScreen() {
 
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
 
   const isGrid = prefs.libraryViewMode === 'grid';
 
@@ -67,6 +70,17 @@ export default function LibraryScreen() {
         </View>
 
         <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={[
+              styles.iconBtn,
+              { backgroundColor: theme.accentSoft, borderColor: theme.accentBorder },
+            ]}
+            onPress={() => setShowImportModal(true)}
+            activeOpacity={0.75}
+          >
+            <Download size={18} color={theme.accent} />
+          </TouchableOpacity>
+
           <TouchableOpacity
             style={[
               styles.iconBtn,
@@ -351,6 +365,12 @@ export default function LibraryScreen() {
         visible={showCreateModal}
         onClose={() => setShowCreateModal(false)}
         onCreated={(id) => router.push(`/playlist/${id}` as any)}
+      />
+
+      <ImportPlaylistModal
+        visible={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        onImported={(id) => router.push(`/playlist/${id}` as any)}
       />
     </SafeAreaView>
   );

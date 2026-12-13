@@ -45,16 +45,17 @@ function AdaptiveTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
 
         const renderIcon = () => {
           const stroke = isFocused ? 2.3 : 1.85;
+          const iconSize = prefs.navBarStyle === 'compact' ? 22 : 20;
           if (route.name === 'index') {
-            return <Home size={21} color={iconColor} strokeWidth={stroke} />;
+            return <Home size={iconSize} color={iconColor} strokeWidth={stroke} />;
           }
           if (route.name === 'explore') {
-            return <Compass size={21} color={iconColor} strokeWidth={stroke} />;
+            return <Compass size={iconSize} color={iconColor} strokeWidth={stroke} />;
           }
           if (route.name === 'search') {
-            return <Search size={21} color={iconColor} strokeWidth={stroke} />;
+            return <Search size={iconSize} color={iconColor} strokeWidth={stroke} />;
           }
-          return <Library size={21} color={iconColor} strokeWidth={stroke} />;
+          return <Library size={iconSize} color={iconColor} strokeWidth={stroke} />;
         };
 
         return (
@@ -66,27 +67,29 @@ function AdaptiveTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
             activeOpacity={0.75}
             style={[
               styles.tabItem,
-              isFocused && prefs.floatingNavBar && { backgroundColor: activePuckBg },
+              isFocused && prefs.navBarStyle !== 'classic' && { backgroundColor: activePuckBg },
             ]}
           >
             {renderIcon()}
-            <Text
-              style={[
-                styles.tabLabel,
-                { color: isFocused ? theme.accent : theme.textSecondary },
-                isFocused && styles.tabLabelActive,
-              ]}
-              numberOfLines={1}
-            >
-              {label}
-            </Text>
+            {prefs.navBarStyle !== 'compact' && (
+              <Text
+                style={[
+                  styles.tabLabel,
+                  { color: isFocused ? theme.accent : theme.textSecondary },
+                  isFocused && styles.tabLabelActive,
+                ]}
+                numberOfLines={1}
+              >
+                {label}
+              </Text>
+            )}
           </TouchableOpacity>
         );
       })}
     </View>
   );
 
-  if (!prefs.floatingNavBar) {
+  if (prefs.navBarStyle === 'classic') {
     return (
       <View style={styles.classicWrapper} pointerEvents="box-none">
         <View style={styles.classicMiniSlot} pointerEvents="box-none">
@@ -118,8 +121,15 @@ function AdaptiveTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
         <MiniPlayer />
       </View>
 
-      {/* Square-proportioned Floating Glass Capsule (58px tall) */}
-      <GlassSurface style={styles.capsule} borderRadius={30} strong>
+      {/* Square-proportioned Floating Glass Capsule (or Compact Pill) */}
+      <GlassSurface
+        style={[
+          styles.capsule,
+          prefs.navBarStyle === 'compact' && styles.compactCapsule,
+        ]}
+        borderRadius={30}
+        strong
+      >
         {renderTabButtons()}
       </GlassSurface>
     </View>
@@ -171,6 +181,11 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.36,
     shadowRadius: 18,
+  },
+  compactCapsule: {
+    height: 50,
+    width: '74%',
+    alignSelf: 'center',
   },
   classicWrapper: {
     position: 'absolute',

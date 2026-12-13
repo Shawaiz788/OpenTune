@@ -22,12 +22,13 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   size = 152,
   onPress,
 }) => {
-  const { theme } = usePreferences();
+  const { theme, prefs } = usePreferences();
+  const effectiveSize = prefs.compactMode ? Math.round(size * 0.82) : size;
   const radius = isCircular ? 999 : theme.cardRadius;
 
   return (
     <ScalePressable
-      style={[styles.container, { width: size }]}
+      style={[styles.container, { width: effectiveSize }]}
       onPress={onPress}
       scaleTo={0.96}
     >
@@ -35,8 +36,8 @@ export const MediaCard: React.FC<MediaCardProps> = ({
         style={[
           styles.imageWrapper,
           {
-            width: size,
-            height: size,
+            width: effectiveSize,
+            height: effectiveSize,
             borderRadius: radius,
             backgroundColor: theme.surfaceRaised,
             borderColor: theme.border,
@@ -67,7 +68,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       <Text
         style={[
           styles.title,
-          { color: theme.text },
+          { color: theme.text, fontSize: 14.5 * theme.fontScale },
           isCircular && styles.centerText,
         ]}
         numberOfLines={1}
@@ -79,7 +80,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
         <Text
           style={[
             styles.subtitle,
-            { color: theme.textSecondary },
+            { color: theme.textSecondary, fontSize: 12 * theme.fontScale },
             isCircular && styles.centerText,
           ]}
           numberOfLines={1}

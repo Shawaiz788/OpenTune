@@ -7,6 +7,8 @@ const ALLOWED_PROXY_HOSTS = new Set([
   'music.youtube.com',
   'www.youtube.com',
   'suggestqueries-clients6.youtube.com',
+  'open.spotify.com',
+  'clients5.google.com',
 ]);
 
 /**

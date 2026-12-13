@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   View,
   Text,
+  TextInput,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -14,7 +15,15 @@ import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ChevronLeft, Heart, Shuffle, ListMusic, Trash2 } from 'lucide-react-native';
+import {
+  ChevronLeft,
+  Heart,
+  Shuffle,
+  ListMusic,
+  Trash2,
+  Search,
+  ArrowUpDown,
+} from 'lucide-react-native';
 import Colors, { Radii } from '../../src/constants/Colors';
 import { PlayButton } from '../../src/components/common/PlayButton';
 import { TrackRow } from '../../src/components/common/TrackRow';
@@ -38,6 +47,8 @@ export default function PlaylistScreen() {
   const { likedTracks, customPlaylists, deletePlaylist } = useLibrary();
 
   const [selectedTrackForOptions, setSelectedTrackForOptions] = useState<Track | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState<'default' | 'title' | 'artist'>('default');
 
   const isLikedSongs = id === 'liked';
   const isCustom = typeof id === 'string' && id.startsWith('custom_');
@@ -83,8 +94,29 @@ export default function PlaylistScreen() {
     );
   }
 
-  const tracks = playlist.tracks || [];
-  const isPlayingPlaylist = tracks.some((t) => t.id === currentTrack?.id);
+  const rawTracks = playlist.tracks || [];
+  const tracks = React.useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const filtered = q
+      ? rawTracks.filter(
+          (t) =>
+            (t.title || '').toLowerCase().includes(q) ||
+            (t.artist || '').toLowerCase().includes(q)
+        )
+      : rawTracks;
+    if (sortBy === 'title') {
+      return [...filtered].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+    }
+    if (sortBy === 'artist') {
+      return [...filtered].sort((a, b) => (a.artist || '').localeCompare(b.artist || ''));
+    }
+    return filtered;
+  }, [rawTracks, searchTerm, sortBy]);
+  const isPlayingPlaylist = rawTracks.some((t) => t.id === currentTrack?.id);
+
+  const cycleSort = () => {
+    setSortBy((prev) => (prev === 'default' ? 'title' : prev === 'title' ? 'artist' : 'default'));
+  };
 
   const handlePlayAll = () => {
     if (isPlayingPlaylist) {
@@ -207,6 +239,48 @@ export default function PlaylistScreen() {
               iconSize={24}
             />
           </View>
+
+          {/* In-Playlist Filter & Sort Bar (Square PlaylistScreen UX) */}
+          {rawTracks.length > 3 && (
+            <View style={styles.filterBarRow}>
+              <View
+                style={[
+                  styles.inlineSearch,
+                  {
+                    backgroundColor: theme.cardSurface,
+                    borderColor: theme.border,
+                    borderRadius: theme.tileRadius,
+                  },
+                ]}
+              >
+                <Search size={15} color={theme.textSubdued} />
+                <TextInput
+                  style={[styles.inlineSearchInput, { color: theme.text }]}
+                  value={searchTerm}
+                  onChangeText={setSearchTerm}
+                  placeholder="Find in playlist..."
+                  placeholderTextColor={theme.textSubdued}
+                />
+              </View>
+              <TouchableOpacity
+                style={[
+                  styles.sortBtn,
+                  {
+                    backgroundColor: theme.cardSurface,
+                    borderColor: theme.border,
+                    borderRadius: theme.tileRadius,
+                  },
+                ]}
+                onPress={cycleSort}
+                activeOpacity={0.75}
+              >
+                <ArrowUpDown size={14} color={theme.accent} />
+                <Text style={[styles.sortBtnText, { color: theme.text }]}>
+                  {sortBy === 'default' ? 'Order' : sortBy === 'title' ? 'Title' : 'Artist'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           <View style={styles.trackList}>
             {tracks.map((track, idx) => (
@@ -382,6 +456,39 @@ const styles = StyleSheet.create({
   },
   trackList: {
     paddingTop: 6,
+  },
+  filterBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    marginBottom: 10,
+    gap: 8,
+  },
+  inlineSearch: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    height: 40,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  inlineSearchInput: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '500',
+  },
+  sortBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    height: 40,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  sortBtnText: {
+    fontSize: 12.5,
+    fontWeight: '600',
   },
   emptyTracks: {
     paddingVertical: 44,

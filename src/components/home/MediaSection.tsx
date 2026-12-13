@@ -33,12 +33,12 @@ export const MediaSection: React.FC<MediaSectionProps> = ({
   cardSize = 152,
   onSeeAll,
 }) => {
-  const { theme } = usePreferences();
+  const { theme, prefs } = usePreferences();
 
   if (!items || items.length === 0) return null;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { marginBottom: prefs.compactMode ? 18 : 28 }]}>
       <View style={styles.headerRow}>
         <View style={styles.titleWrapper}>
           {subtitle ? (
@@ -46,7 +46,14 @@ export const MediaSection: React.FC<MediaSectionProps> = ({
               {subtitle.toUpperCase()}
             </Text>
           ) : null}
-          <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
+          <Text
+            style={[
+              styles.title,
+              { color: theme.text, fontSize: 23 * theme.fontScale },
+            ]}
+          >
+            {title}
+          </Text>
         </View>
 
         {onSeeAll && (
