@@ -12,7 +12,10 @@ import {
   parseSuggestions,
   parseMusicItem,
   parseTwoRowItem,
+  parseBrowseSections,
+  ParsedBrowseSection,
   cleanThumbnail,
+  isPlaceholderAvatar,
 } from './ytmusic-parser';
 import {
   buildClientContext,
@@ -79,7 +82,8 @@ function mapSaavnSongToTrack(song: any): Track {
 }
 
 function mapSaavnArtist(a: any): Artist {
-  const thumb = pickBestSaavnImage(a.image);
+  const rawThumb = pickBestSaavnImage(a.image);
+  const thumb = isPlaceholderAvatar(rawThumb) ? '' : rawThumb;
   return {
     id: `saavn_artist_${a.id}`,
     browseId: `saavn_artist_${a.id}`,
@@ -209,9 +213,11 @@ export class YTMusicService {
     const q = encodeURIComponent(query);
 
     if (filter === 'artists') {
-      const json = await fetchJsonWithTimeout(`${SAAVN_API_BASE}/search/artists?query=${q}&limit=15`);
-      const items = json?.data?.results || [];
-      return { results: items.map(mapSaavnArtist), continuationToken: null };
+      const json = await fetchJsonWithTimeout(`${SAAVN_API_BASE}/search/artists?query=${q}&limit=20`);
+      const items: Artist[] = (json?.data?.results || []).map(mapSaavnArtist);
+      // Prioritize artists with genuine portraits over empty/placeholder entries
+      items.sort((a, b) => (b.thumbnail ? 1 : 0) - (a.thumbnail ? 1 : 0));
+      return { results: items, continuationToken: null };
     }
 
     if (filter === 'albums') {
@@ -610,6 +616,78 @@ export class YTMusicService {
     }
   }
 
+  /**
+   * Square-style real YouTube Music Charts (`FEmusic_charts`):
+   * Returns ranked Top Artists (with real GoogleUserContent portraits) and official Chart playlists.
+   */
+  async getCharts(country?: string): Promise<{
+    topArtists: Artist[];
+    chartPlaylists: Playlist[];
+  }> {
+    try {
+      const params: any = { browseId: 'FEmusic_charts' };
+      if (country) {
+        params.formData = { selectedValues: [country] };
+      }
+      const data = await this.makeRequest('browse', params);
+      const contents =
+        data?.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content
+          ?.sectionListRenderer?.contents || [];
+      const sections = parseBrowseSections(contents);
+
+      const topArtists: Artist[] = [];
+      const chartPlaylists: Playlist[] = [];
+
+      for (const sec of sections) {
+        for (const a of sec.artists) {
+          if (a.name && a.thumbnail && !isPlaceholderAvatar(a.thumbnail)) {
+            topArtists.push(a);
+          }
+        }
+        for (const p of sec.playlists) {
+          if (p.id && p.title) {
+            chartPlaylists.push(p);
+          }
+        }
+      }
+
+      return { topArtists, chartPlaylists };
+    } catch {
+      return { topArtists: [], chartPlaylists: [] };
+    }
+  }
+
+  /**
+   * Square-style YouTube Music Home feed (`FEmusic_home` + continuation page 2):
+   * Fetches page 1 AND follows the continuation token where Song Mixes, Fresh Drops,
+   * and New Releases live.
+   */
+  async getHomeSections(): Promise<ParsedBrowseSection[]> {
+    try {
+      const page1 = await this.makeRequest('browse', { browseId: 'FEmusic_home' });
+      const slr =
+        page1?.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content
+          ?.sectionListRenderer;
+      const sections = parseBrowseSections(slr?.contents || []);
+
+      const continuation = slr?.continuations?.[0]?.nextContinuationData?.continuation;
+      if (continuation) {
+        try {
+          const page2 = await this.makeRequest('browse', { continuation });
+          const contContents =
+            page2?.continuationContents?.sectionListContinuation?.contents || [];
+          sections.push(...parseBrowseSections(contContents));
+        } catch {
+          // Keep page 1 sections if continuation fails
+        }
+      }
+
+      return sections;
+    } catch {
+      return [];
+    }
+  }
+
   async getWatchPlaylist(
     videoId?: string,
     playlistId?: string,
@@ -691,7 +769,7 @@ export class YTMusicService {
       }
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
+      const timeout = setTimeout(() => controller.abort(), 9000);
       try {
         const proxyRes = await fetch('/api/yt-proxy', {
           method: 'POST',
@@ -710,7 +788,8 @@ export class YTMusicService {
           this.webProxyAvailable = false;
           throw new Error('Web proxy not mounted');
         }
-        if (!proxyRes.ok) {
+        const contentType = proxyRes.headers.get('content-type') || '';
+        if (!proxyRes.ok || !contentType.includes('application/json')) {
           throw new Error(`Proxy status ${proxyRes.status}`);
         }
         const json = await proxyRes.json();
@@ -718,7 +797,6 @@ export class YTMusicService {
         return json;
       } catch (err) {
         clearTimeout(timeout);
-        this.webProxyAvailable = false;
         throw err;
       }
     }

@@ -60,7 +60,13 @@ export const MediaCard: React.FC<MediaCardProps> = ({
               { borderRadius: radius, backgroundColor: theme.surfaceRaised },
             ]}
           >
-            <Music2 size={28} color={theme.textSubdued} />
+            {isCircular && title ? (
+              <Text style={[styles.monogram, { color: theme.textSecondary }]}>
+                {title.trim().charAt(0).toUpperCase()}
+              </Text>
+            ) : (
+              <Music2 size={28} color={theme.textSubdued} />
+            )}
           </View>
         )}
       </View>
@@ -113,6 +119,11 @@ const styles = StyleSheet.create({
   placeholder: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  monogram: {
+    fontSize: 38,
+    fontWeight: '700',
+    letterSpacing: -1,
   },
   title: {
     fontSize: 14.5,

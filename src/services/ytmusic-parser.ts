@@ -167,11 +167,14 @@ export function parseMusicItem(item: any): Track | Artist | Album | null {
   }
 
   if (browseId?.startsWith('UC') && !videoId) {
+    const subscribers =
+      subtitleRuns.map((r: any) => r.text).join('').trim() || undefined;
     return {
       id: browseId,
       browseId,
       name: title || '',
-      thumbnail,
+      subscribers,
+      thumbnail: highResThumbnail || thumbnail,
     } as Artist;
   }
 
@@ -221,11 +224,29 @@ export function parseTwoRowItem(item: any): any {
 }
 
 /**
+ * Detect generic placeholder avatar URLs (e.g. Saavn's default grey microphone icon)
+ * so we never render broken/placeholder circles as real artist portraits.
+ */
+export function isPlaceholderAvatar(url?: string): boolean {
+  if (!url) return true;
+  const lower = url.toLowerCase();
+  return (
+    lower.includes('artist-default') ||
+    lower.includes('default-music') ||
+    lower.includes('default-film') ||
+    lower.includes('default_avatar') ||
+    lower.includes('placeholder') ||
+    lower.endsWith('/default.png') ||
+    lower.endsWith('/default.jpg')
+  );
+}
+
+/**
  * Upscale YouTube / GoogleUserContent thumbnails cleanly without 404s
  * (inspired by Square's Thumbnails upscaler).
  */
 export function cleanThumbnail(url?: string, highRes = false): string {
-  if (!url) return '';
+  if (!url || isPlaceholderAvatar(url)) return '';
   let cleaned = url.replace(/^\/\//, 'https://');
   const size = highRes ? 720 : 360;
 
@@ -238,9 +259,108 @@ export function cleanThumbnail(url?: string, highRes = false): string {
   } else if (cleaned.includes('yt3.ggpht.com')) {
     cleaned = cleaned.replace(/=s\d+[^=&]*/, `=s${size}`);
   } else if (cleaned.includes('i.ytimg.com/vi/') && highRes) {
-    // sddefault.jpg is reliably present across all videos, whereas maxresdefault.jpg often 404s
-    cleaned = cleaned.replace(/\/(default|mqdefault|hqdefault)\.jpg/, '/sddefault.jpg');
+    // Strip ?sqp= query params when upgrading to sddefault.jpg so signatures never 404
+    const videoMatch = cleaned.match(/i\.ytimg\.com\/vi\/([a-zA-Z0-9_-]{11})\//);
+    if (videoMatch?.[1]) {
+      cleaned = `https://i.ytimg.com/vi/${videoMatch[1]}/sddefault.jpg`;
+    }
   }
 
   return cleaned;
+}
+
+export interface ParsedBrowseSection {
+  title: string;
+  tracks: Track[];
+  artists: Artist[];
+  albums: Album[];
+  playlists: Playlist[];
+}
+
+/**
+ * Parse `musicCarouselShelfRenderer` sections from YouTube Music `browse`
+ * (`FEmusic_charts`, `FEmusic_home`, `FEmusic_new_releases`, and continuations).
+ */
+export function parseBrowseSections(contents: any[]): ParsedBrowseSection[] {
+  const sections: ParsedBrowseSection[] = [];
+  if (!Array.isArray(contents)) return sections;
+
+  for (const entry of contents) {
+    const carousel = entry?.musicCarouselShelfRenderer;
+    if (!carousel) continue;
+
+    const title =
+      carousel.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs
+        ?.map((r: any) => r.text)
+        .join('') || '';
+
+    const tracks: Track[] = [];
+    const artists: Artist[] = [];
+    const albums: Album[] = [];
+    const playlists: Playlist[] = [];
+
+    for (const item of carousel.contents || []) {
+      if (item.musicResponsiveListItemRenderer) {
+        const parsed = parseMusicItem(item.musicResponsiveListItemRenderer);
+        if (!parsed) continue;
+        if ('name' in parsed && (parsed as Artist).browseId?.startsWith('UC')) {
+          artists.push(parsed as Artist);
+        } else if ('title' in parsed && (parsed as Track).videoId) {
+          tracks.push(parsed as Track);
+        } else if ('title' in parsed && (parsed as Album).browseId?.startsWith('MPRE')) {
+          albums.push(parsed as Album);
+        }
+      } else if (item.musicTwoRowItemRenderer) {
+        const twoRow = parseTwoRowItem(item.musicTwoRowItemRenderer);
+        if (!twoRow?.title) continue;
+        const pageType =
+          item.musicTwoRowItemRenderer?.navigationEndpoint?.browseEndpoint
+            ?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType;
+
+        if (twoRow.videoId) {
+          tracks.push({
+            id: twoRow.videoId,
+            videoId: twoRow.videoId,
+            title: twoRow.title,
+            artist: twoRow.subtitle || 'Artist',
+            thumbnail: twoRow.thumbnail,
+            highResThumbnail: twoRow.highResThumbnail || twoRow.thumbnail,
+          });
+        } else if (pageType === 'MUSIC_PAGE_TYPE_ARTIST' || twoRow.browseId?.startsWith('UC')) {
+          artists.push({
+            id: twoRow.browseId || '',
+            browseId: twoRow.browseId,
+            name: twoRow.title,
+            thumbnail: twoRow.highResThumbnail || twoRow.thumbnail,
+          });
+        } else if (
+          pageType === 'MUSIC_PAGE_TYPE_ALBUM' ||
+          twoRow.browseId?.startsWith('MPRE')
+        ) {
+          albums.push({
+            id: twoRow.browseId || '',
+            browseId: twoRow.browseId,
+            title: twoRow.title,
+            artist: twoRow.subtitle,
+            thumbnail: twoRow.highResThumbnail || twoRow.thumbnail,
+          });
+        } else if (twoRow.playlistId || twoRow.browseId?.startsWith('VL')) {
+          const plId = (twoRow.playlistId || twoRow.browseId || '').replace(/^VL/, '');
+          playlists.push({
+            id: plId,
+            playlistId: plId,
+            title: twoRow.title,
+            author: twoRow.subtitle || 'YouTube Music',
+            thumbnail: twoRow.highResThumbnail || twoRow.thumbnail,
+          });
+        }
+      }
+    }
+
+    if (tracks.length || artists.length || albums.length || playlists.length) {
+      sections.push({ title, tracks, artists, albums, playlists });
+    }
+  }
+
+  return sections;
 }

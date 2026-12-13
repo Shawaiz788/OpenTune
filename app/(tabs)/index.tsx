@@ -75,10 +75,10 @@ export default function HomeScreen() {
   }));
 
   const artistItems: MediaSectionItem[] = popularArtists.map((a) => ({
-    id: a.id || a.browseId,
-    title: a.title || a.name,
-    subtitle: 'Artist',
-    imageUrl: a.highResThumbnail || a.thumbnail || a.thumbnails?.[0]?.url,
+    id: a.id || a.browseId || a.name,
+    title: a.name,
+    subtitle: a.subscribers || 'Artist',
+    imageUrl: a.thumbnail,
     isCircular: true,
     onPress: () => {
       const id = a.browseId || a.id;
