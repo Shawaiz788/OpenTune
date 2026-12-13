@@ -1,8 +1,8 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
-import { Image } from 'expo-image';
-import { Trash2, Music2, X, Radio } from 'lucide-react-native';
+import { Trash2, X, Radio } from 'lucide-react-native';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
+import { ArtworkImage } from '../common/ArtworkImage';
 
 export const QueueView: React.FC = () => {
   const {
@@ -36,18 +36,12 @@ export const QueueView: React.FC = () => {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>NOW PLAYING</Text>
           <View style={styles.nowPlayingRow}>
-            {currentTrack.thumbnail ? (
-              <Image
-                source={{ uri: currentTrack.thumbnail }}
-                style={styles.thumbnail}
-                contentFit="cover"
-                cachePolicy="memory-disk"
-              />
-            ) : (
-              <View style={[styles.thumbnail, styles.placeholder]}>
-                <Music2 size={16} color="rgba(247, 248, 250, 0.5)" />
-              </View>
-            )}
+            <ArtworkImage
+              uri={currentTrack.thumbnail}
+              title={currentTrack.title}
+              size={46}
+              borderRadius={10}
+            />
             <View style={styles.info}>
               <Text style={[styles.title, styles.activeText]} numberOfLines={1}>
                 {currentTrack.title}
@@ -82,18 +76,12 @@ export const QueueView: React.FC = () => {
                   onPress={() => playTrack(track, queue, actualIndex)}
                   activeOpacity={0.75}
                 >
-                  {track.thumbnail ? (
-                    <Image
-                      source={{ uri: track.thumbnail }}
-                      style={styles.thumbnail}
-                      contentFit="cover"
-                      cachePolicy="memory-disk"
-                    />
-                  ) : (
-                    <View style={[styles.thumbnail, styles.placeholder]}>
-                      <Music2 size={16} color="rgba(247, 248, 250, 0.5)" />
-                    </View>
-                  )}
+                  <ArtworkImage
+                    uri={track.thumbnail}
+                    title={track.title}
+                    size={46}
+                    borderRadius={10}
+                  />
                   <View style={styles.info}>
                     <Text style={styles.title} numberOfLines={1}>
                       {track.title}

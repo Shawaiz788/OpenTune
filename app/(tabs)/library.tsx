@@ -8,7 +8,6 @@ import {
   Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
@@ -28,6 +27,7 @@ import { CreatePlaylistModal } from '../../src/components/library/CreatePlaylist
 import { ImportPlaylistModal } from '../../src/components/library/ImportPlaylistModal';
 import { TrackRow } from '../../src/components/common/TrackRow';
 import { ScalePressable } from '../../src/components/common/ScalePressable';
+import { ArtworkImage } from '../../src/components/common/ArtworkImage';
 
 const { width } = Dimensions.get('window');
 const GRID_CARD_SIZE = (width - 54) / 2;
@@ -221,11 +221,11 @@ export default function LibraryScreen() {
                   ]}
                 >
                   {pl.thumbnail ? (
-                    <Image
-                      source={{ uri: pl.thumbnail }}
-                      style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                      cachePolicy="memory-disk"
+                    <ArtworkImage
+                      uri={pl.thumbnail}
+                      title={pl.title}
+                      size={GRID_CARD_SIZE}
+                      borderRadius={theme.cardRadius}
                     />
                   ) : (
                     <ListMusic size={34} color={theme.textSubdued} />
@@ -287,11 +287,11 @@ export default function LibraryScreen() {
                   ]}
                 >
                   {pl.thumbnail ? (
-                    <Image
-                      source={{ uri: pl.thumbnail }}
-                      style={styles.playlistImage}
-                      contentFit="cover"
-                      cachePolicy="memory-disk"
+                    <ArtworkImage
+                      uri={pl.thumbnail}
+                      title={pl.title}
+                      size={52}
+                      borderRadius={theme.tileRadius}
                     />
                   ) : (
                     <ListMusic size={22} color={theme.textSubdued} />

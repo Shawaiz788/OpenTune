@@ -1,11 +1,11 @@
 import React from 'react';
 import { View, Text, StyleSheet, Dimensions } from 'react-native';
-import { Image } from 'expo-image';
-import { Play, Pause, Music2 } from 'lucide-react-native';
+import { Play, Pause } from 'lucide-react-native';
 import { Track } from '../../types/music';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { usePreferences } from '../../context/PreferencesContext';
 import { ScalePressable } from '../common/ScalePressable';
+import { ArtworkImage } from '../common/ArtworkImage';
 
 const { width } = Dimensions.get('window');
 const CARD_WIDTH = (width - 50) / 2;
@@ -54,32 +54,12 @@ export const QuickPicksGrid: React.FC<QuickPicksGridProps> = ({ tracks }) => {
               onPress={handlePress}
               scaleTo={0.96}
             >
-              {track.thumbnail ? (
-                <Image
-                  source={{ uri: track.thumbnail }}
-                  style={{
-                    width: cardHeight,
-                    height: cardHeight,
-                    backgroundColor: theme.surfaceRaised,
-                  }}
-                  contentFit="cover"
-                  transition={200}
-                  cachePolicy="memory-disk"
-                />
-              ) : (
-                <View
-                  style={[
-                    styles.placeholder,
-                    {
-                      width: cardHeight,
-                      height: cardHeight,
-                      backgroundColor: theme.surfaceRaised,
-                    },
-                  ]}
-                >
-                  <Music2 size={16} color={theme.textSubdued} />
-                </View>
-              )}
+              <ArtworkImage
+                uri={track.thumbnail}
+                title={track.title}
+                size={cardHeight}
+                borderRadius={0}
+              />
 
               <View style={styles.textWrap}>
                 <Text

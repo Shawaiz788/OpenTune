@@ -8,7 +8,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -18,6 +17,7 @@ import { PlayButton } from '../../src/components/common/PlayButton';
 import { TrackRow } from '../../src/components/common/TrackRow';
 import { MediaSection, MediaSectionItem } from '../../src/components/home/MediaSection';
 import { TrackOptionsSheet } from '../../src/components/common/TrackOptionsSheet';
+import { ArtworkImage } from '../../src/components/common/ArtworkImage';
 import { ytmusic } from '../../src/services/ytmusic';
 import { LastFMService } from '../../src/services/lastfm';
 import { useAudioPlayer } from '../../src/context/AudioPlayerContext';
@@ -121,17 +121,13 @@ export default function ArtistScreen() {
       >
         {/* Full-bleed editorial hero portrait with seamless fade into #0A0A0C */}
         <View style={styles.headerImageContainer}>
-          {artist.thumbnail ? (
-            <Image
-              source={{ uri: artist.thumbnail }}
-              style={styles.headerImage}
-              contentFit="cover"
-              transition={350}
-              cachePolicy="memory-disk"
-            />
-          ) : (
-            <View style={[styles.headerImage, styles.placeholderImage]} />
-          )}
+          <ArtworkImage
+            uri={artist.thumbnail}
+            title={artist.name}
+            width="100%"
+            height="100%"
+            borderRadius={0}
+          />
 
           <LinearGradient
             colors={['rgba(10, 10, 12, 0.15)', 'rgba(10, 10, 12, 0.45)', theme.background]}

@@ -1,13 +1,13 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Image } from 'expo-image';
-import { Heart, MoreHorizontal, Music2, ArrowDownToLine, Volume2 } from 'lucide-react-native';
+import { Heart, MoreHorizontal, ArrowDownToLine, Volume2 } from 'lucide-react-native';
 import { Track } from '../../types/music';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { useDownload } from '../../context/DownloadContext';
 import { usePreferences } from '../../context/PreferencesContext';
 import { ScalePressable } from './ScalePressable';
+import { ArtworkImage } from './ArtworkImage';
 
 interface TrackRowProps {
   track: Track;
@@ -86,32 +86,12 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           },
         ]}
       >
-        {track.thumbnail ? (
-          <Image
-            source={{ uri: track.thumbnail }}
-            style={{
-              width: thumbSize,
-              height: thumbSize,
-              backgroundColor: theme.surfaceRaised,
-            }}
-            contentFit="cover"
-            transition={200}
-            cachePolicy="memory-disk"
-          />
-        ) : (
-          <View
-            style={[
-              styles.placeholderThumbnail,
-              {
-                width: thumbSize,
-                height: thumbSize,
-                backgroundColor: theme.surfaceRaised,
-              },
-            ]}
-          >
-            <Music2 size={17} color={theme.textSubdued} />
-          </View>
-        )}
+        <ArtworkImage
+          uri={track.thumbnail}
+          title={track.title}
+          size={thumbSize}
+          borderRadius={thumbRadius}
+        />
       </View>
 
       <View style={styles.infoContainer}>

@@ -1,10 +1,10 @@
 /**
  * AmbientArtworkBackdrop — Strictly scoped to single-subject screens ONLY
  * (Full-Screen Now Playing & individual Album/Playlist headers).
- * Uses a neutral dark charcoal fallback when artwork is absent — NEVER a static purple gradient.
+ * Uses `no-referrer` on Web & `wsrv.nl` normalization for `saavncdn.com` so backdrops never fail.
  */
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -14,12 +14,22 @@ interface AmbientArtworkBackdropProps {
   groundColor?: string;
 }
 
+function normalizeBackdropUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  if (url.includes('saavncdn.com')) {
+    const cleaned = url.replace(/^https?:\/\//i, '');
+    return `https://wsrv.nl/?url=${encodeURIComponent(cleaned)}&w=240&h=240&fit=cover&output=webp`;
+  }
+  return url;
+}
+
 export const AmbientArtworkBackdrop: React.FC<AmbientArtworkBackdropProps> = ({
   imageUrl,
   intensity = 'full',
   groundColor = '#0A0A0C',
 }) => {
   const isHeader = intensity === 'header';
+  const normalizedUrl = normalizeBackdropUrl(imageUrl);
 
   return (
     <View
@@ -30,25 +40,43 @@ export const AmbientArtworkBackdrop: React.FC<AmbientArtworkBackdropProps> = ({
       ]}
       pointerEvents="none"
     >
-      {imageUrl ? (
-        <>
-          <Image
-            source={{ uri: imageUrl }}
-            style={styles.farLayer}
-            contentFit="cover"
-            blurRadius={46}
-            transition={550}
-            cachePolicy="memory-disk"
+      {normalizedUrl ? (
+        Platform.OS === 'web' ? (
+          <img
+            src={normalizedUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transform: 'scale(1.35)',
+              filter: 'blur(42px) saturate(1.25)',
+              opacity: isHeader ? 0.55 : 0.72,
+            }}
           />
-          <Image
-            source={{ uri: imageUrl }}
-            style={[styles.nearLayer, isHeader && { opacity: 0.2 }]}
-            contentFit="cover"
-            blurRadius={22}
-            transition={550}
-            cachePolicy="memory-disk"
-          />
-        </>
+        ) : (
+          <>
+            <Image
+              source={{ uri: normalizedUrl }}
+              style={styles.farLayer}
+              contentFit="cover"
+              blurRadius={46}
+              transition={550}
+              cachePolicy="memory-disk"
+            />
+            <Image
+              source={{ uri: normalizedUrl }}
+              style={[styles.nearLayer, isHeader && { opacity: 0.2 }]}
+              contentFit="cover"
+              blurRadius={22}
+              transition={550}
+              cachePolicy="memory-disk"
+            />
+          </>
+        )
       ) : (
         <LinearGradient
           colors={['#1C1D22', '#121317', groundColor]}

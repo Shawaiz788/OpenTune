@@ -17,15 +17,15 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { MoreHorizontal, Music2 } from 'lucide-react-native';
+import { MoreHorizontal } from 'lucide-react-native';
 import { usePreferences } from '../../src/context/PreferencesContext';
 import { useAudioPlayer } from '../../src/context/AudioPlayerContext';
 import { DiscoveryService } from '../../src/services/discovery';
 import { MediaSection, MediaSectionItem } from '../../src/components/home/MediaSection';
 import { ScalePressable } from '../../src/components/common/ScalePressable';
+import { ArtworkImage } from '../../src/components/common/ArtworkImage';
 import { TrackOptionsSheet } from '../../src/components/common/TrackOptionsSheet';
 import { Track } from '../../src/types/music';
 
@@ -148,19 +148,13 @@ export default function ExploreScreen() {
                         },
                       ]}
                     >
-                      {album.thumbnail ? (
-                        <Image
-                          source={{ uri: album.thumbnail }}
-                          style={styles.heroArt}
-                          contentFit="cover"
-                          transition={260}
-                          cachePolicy="memory-disk"
-                        />
-                      ) : (
-                        <View style={styles.placeholder}>
-                          <Music2 size={36} color={theme.textSubdued} />
-                        </View>
-                      )}
+                      <ArtworkImage
+                        uri={album.thumbnail}
+                        title={album.title}
+                        width="100%"
+                        height="100%"
+                        borderRadius={theme.cardRadius}
+                      />
                     </View>
                   </ScalePressable>
                 ))}
@@ -195,24 +189,12 @@ export default function ExploreScreen() {
                               onPress={() => playTrack(track, freshTracks, globalIndex)}
                               activeOpacity={0.7}
                             >
-                              {track.thumbnail ? (
-                                <Image
-                                  source={{ uri: track.thumbnail }}
-                                  style={[styles.pageThumb, { borderRadius: 8 }]}
-                                  contentFit="cover"
-                                  cachePolicy="memory-disk"
-                                />
-                              ) : (
-                                <View
-                                  style={[
-                                    styles.pageThumb,
-                                    styles.placeholder,
-                                    { borderRadius: 8, backgroundColor: theme.surfaceRaised },
-                                  ]}
-                                >
-                                  <Music2 size={16} color={theme.textSubdued} />
-                                </View>
-                              )}
+                              <ArtworkImage
+                                uri={track.thumbnail}
+                                title={track.title}
+                                size={48}
+                                borderRadius={8}
+                              />
 
                               <View style={styles.pageTrackMeta}>
                                 <Text

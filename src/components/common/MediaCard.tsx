@@ -1,9 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Image } from 'expo-image';
-import { Music2 } from 'lucide-react-native';
 import { usePreferences } from '../../context/PreferencesContext';
 import { ScalePressable } from './ScalePressable';
+import { ArtworkImage } from './ArtworkImage';
 
 interface MediaCardProps {
   title: string;
@@ -39,36 +38,17 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             width: effectiveSize,
             height: effectiveSize,
             borderRadius: radius,
-            backgroundColor: theme.surfaceRaised,
             borderColor: theme.border,
           },
         ]}
       >
-        {imageUrl ? (
-          <Image
-            source={{ uri: imageUrl }}
-            style={[styles.image, { borderRadius: radius }]}
-            contentFit="cover"
-            transition={240}
-            cachePolicy="memory-disk"
-          />
-        ) : (
-          <View
-            style={[
-              styles.image,
-              styles.placeholder,
-              { borderRadius: radius, backgroundColor: theme.surfaceRaised },
-            ]}
-          >
-            {isCircular && title ? (
-              <Text style={[styles.monogram, { color: theme.textSecondary }]}>
-                {title.trim().charAt(0).toUpperCase()}
-              </Text>
-            ) : (
-              <Music2 size={28} color={theme.textSubdued} />
-            )}
-          </View>
-        )}
+        <ArtworkImage
+          uri={imageUrl}
+          title={title}
+          size={effectiveSize}
+          borderRadius={radius}
+          isCircular={isCircular}
+        />
       </View>
 
       <Text
@@ -112,27 +92,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.28,
     shadowRadius: 12,
   },
-  image: {
-    width: '100%',
-    height: '100%',
-  },
-  placeholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  monogram: {
-    fontSize: 38,
-    fontWeight: '700',
-    letterSpacing: -1,
-  },
   title: {
-    fontSize: 14.5,
     fontWeight: '600',
     letterSpacing: -0.2,
     marginBottom: 2,
   },
   subtitle: {
-    fontSize: 12,
     lineHeight: 16,
     fontWeight: '400',
   },

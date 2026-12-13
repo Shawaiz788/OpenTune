@@ -15,13 +15,13 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { Music2, Pause, Play, SkipForward } from 'lucide-react-native';
+import { Pause, Play, SkipForward } from 'lucide-react-native';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { usePreferences } from '../../context/PreferencesContext';
 import { GlassSurface } from '../common/GlassSurface';
+import { ArtworkImage } from '../common/ArtworkImage';
 
 const SWIPE_THRESHOLD = 52;
 
@@ -93,25 +93,12 @@ export const MiniPlayer: React.FC = () => {
           onPress={() => router.push('/modal/player' as any)}
           activeOpacity={0.8}
         >
-          {currentTrack.thumbnail ? (
-            <Image
-              source={{ uri: currentTrack.thumbnail }}
-              style={[styles.artwork, { backgroundColor: theme.surfaceRaised }]}
-              contentFit="cover"
-              transition={240}
-              cachePolicy="memory-disk"
-            />
-          ) : (
-            <View
-              style={[
-                styles.artwork,
-                styles.placeholderArtwork,
-                { backgroundColor: theme.surfaceRaised },
-              ]}
-            >
-              <Music2 size={15} color={theme.textSubdued} />
-            </View>
-          )}
+          <ArtworkImage
+            uri={currentTrack.thumbnail}
+            title={currentTrack.title}
+            size={36}
+            borderRadius={9}
+          />
 
           <View style={styles.trackInfo}>
             <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>

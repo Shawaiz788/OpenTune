@@ -9,15 +9,15 @@ import {
   Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, Shuffle, Music2 } from 'lucide-react-native';
+import { ChevronLeft, Shuffle } from 'lucide-react-native';
 import Colors, { Radii } from '../../src/constants/Colors';
 import { PlayButton } from '../../src/components/common/PlayButton';
 import { TrackRow } from '../../src/components/common/TrackRow';
 import { TrackOptionsSheet } from '../../src/components/common/TrackOptionsSheet';
 import { AmbientArtworkBackdrop } from '../../src/components/common/AmbientArtworkBackdrop';
+import { ArtworkImage } from '../../src/components/common/ArtworkImage';
 import { ytmusic } from '../../src/services/ytmusic';
 import { useAudioPlayer } from '../../src/context/AudioPlayerContext';
 import { usePreferences } from '../../src/context/PreferencesContext';
@@ -103,19 +103,13 @@ export default function AlbumScreen() {
         >
           <View style={styles.header}>
             <View style={styles.artworkContainer}>
-              {album.thumbnail ? (
-                <Image
-                  source={{ uri: album.thumbnail }}
-                  style={styles.artwork}
-                  contentFit="cover"
-                  transition={300}
-                  cachePolicy="memory-disk"
-                />
-              ) : (
-                <View style={[styles.artwork, styles.placeholder]}>
-                  <Music2 size={48} color={Colors.textSecondary} />
-                </View>
-              )}
+              <ArtworkImage
+                uri={album.thumbnail}
+                title={album.title}
+                size={ARTWORK_SIZE}
+                borderRadius={theme.cardRadius}
+                style={styles.artwork}
+              />
             </View>
 
             <Text style={[styles.eyebrow, { color: theme.textSubdued }]}>

@@ -11,7 +11,6 @@ import {
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -29,6 +28,7 @@ import { PlayButton } from '../../src/components/common/PlayButton';
 import { TrackRow } from '../../src/components/common/TrackRow';
 import { TrackOptionsSheet } from '../../src/components/common/TrackOptionsSheet';
 import { AmbientArtworkBackdrop } from '../../src/components/common/AmbientArtworkBackdrop';
+import { ArtworkImage } from '../../src/components/common/ArtworkImage';
 import { ytmusic } from '../../src/services/ytmusic';
 import { useAudioPlayer } from '../../src/context/AudioPlayerContext';
 import { useLibrary } from '../../src/context/LibraryContext';
@@ -187,12 +187,12 @@ export default function PlaylistScreen() {
                   <Heart size={64} color="#FFFFFF" fill="#FFFFFF" />
                 </LinearGradient>
               ) : playlist.thumbnail ? (
-                <Image
-                  source={{ uri: playlist.thumbnail }}
+                <ArtworkImage
+                  uri={playlist.thumbnail}
+                  title={playlist.title}
+                  size={ARTWORK_SIZE}
+                  borderRadius={theme.cardRadius}
                   style={styles.artwork}
-                  contentFit="cover"
-                  transition={300}
-                  cachePolicy="memory-disk"
                 />
               ) : (
                 <View style={[styles.artwork, styles.placeholder]}>

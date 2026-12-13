@@ -18,7 +18,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Slider from '@react-native-community/slider';
@@ -35,7 +34,6 @@ import {
   Repeat1,
   Mic2,
   ListMusic,
-  Music2,
   ArrowDownToLine,
   Check,
   RefreshCw,
@@ -47,6 +45,7 @@ import { useDownload } from '../../context/DownloadContext';
 import { usePreferences } from '../../context/PreferencesContext';
 import { AudioQualityPreference } from '../../services/bandwidth-watch';
 import { AmbientArtworkBackdrop } from '../common/AmbientArtworkBackdrop';
+import { ArtworkImage } from '../common/ArtworkImage';
 import { SyncedLyrics } from './SyncedLyrics';
 import { QueueView } from './QueueView';
 import { TrackOptionsSheet } from '../common/TrackOptionsSheet';
@@ -426,25 +425,14 @@ export const FullPlayer: React.FC = () => {
                     },
                   ]}
                 >
-                  {artworkUri ? (
-                    <Image
-                      source={{ uri: artworkUri }}
-                      style={[styles.artwork, { borderRadius: coverRadius }]}
-                      contentFit="cover"
-                      transition={380}
-                      cachePolicy="memory-disk"
-                    />
-                  ) : (
-                    <View
-                      style={[
-                        styles.artwork,
-                        styles.placeholderArtwork,
-                        { borderRadius: coverRadius },
-                      ]}
-                    >
-                      <Music2 size={64} color="rgba(255,255,255,0.4)" />
-                    </View>
-                  )}
+                  <ArtworkImage
+                    uri={artworkUri}
+                    title={currentTrack.title}
+                    size={ARTWORK_SIZE}
+                    borderRadius={coverRadius}
+                    isCircular={isVinyl}
+                    style={styles.artwork}
+                  />
                   {isVinyl && (
                     <View pointerEvents="none" style={styles.vinylSpindle}>
                       <View style={styles.vinylSpindleCore} />
