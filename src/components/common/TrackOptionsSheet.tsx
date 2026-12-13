@@ -5,9 +5,9 @@ import {
   Modal,
   TouchableOpacity,
   StyleSheet,
-  Image,
   ScrollView,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import {
   Heart,
@@ -17,7 +17,6 @@ import {
   Disc3,
   X,
   Plus,
-  Check,
   ArrowDownToLine,
   Trash2,
 } from 'lucide-react-native';
@@ -26,6 +25,8 @@ import { Track } from '../../types/music';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { useDownload } from '../../context/DownloadContext';
+import { usePreferences } from '../../context/PreferencesContext';
+import { GlassSurface } from './GlassSurface';
 
 interface TrackOptionsSheetProps {
   track: Track | null;
@@ -44,9 +45,23 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
 }) => {
   const router = useRouter();
   const { addToQueue, playTrack } = useAudioPlayer();
-  const { isLiked, toggleLike, customPlaylists, addTrackToPlaylist, removeTrackFromPlaylist, createPlaylist } = useLibrary();
-  const { isDownloaded, isDownloading, downloadTrack, removeDownload, getDownloadProgress } = useDownload();
+  const {
+    isLiked,
+    toggleLike,
+    customPlaylists,
+    addTrackToPlaylist,
+    removeTrackFromPlaylist,
+    createPlaylist,
+  } = useLibrary();
+  const {
+    isDownloaded,
+    isDownloading,
+    downloadTrack,
+    removeDownload,
+    getDownloadProgress,
+  } = useDownload();
 
+  const { theme } = usePreferences();
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
 
   if (!track) return null;
@@ -54,10 +69,17 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
   const liked = isLiked(track.id || track.videoId || '');
   const downloaded = isDownloaded(track.id || track.videoId || '');
   const downloading = isDownloading(track.id || track.videoId || '');
-  const downloadProgress = Math.round(getDownloadProgress(track.id || track.videoId || '') * 100);
+  const downloadProgress = Math.round(
+    getDownloadProgress(track.id || track.videoId || '') * 100
+  );
+
+  const handleClose = () => {
+    setShowPlaylistPicker(false);
+    onClose();
+  };
 
   const handleGoToArtist = () => {
-    onClose();
+    handleClose();
     if (track.artistId) {
       router.push(`/artist/${track.artistId}` as any);
     } else {
@@ -69,33 +91,32 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
   };
 
   const handleGoToAlbum = () => {
-    onClose();
+    handleClose();
     if (track.albumId) {
       router.push(`/album/${track.albumId}` as any);
     }
   };
 
   const handleStartRadio = () => {
-    onClose();
+    handleClose();
     playTrack(track);
   };
 
   const handleAddToQueue = () => {
     addToQueue(track);
-    onClose();
+    handleClose();
   };
 
   const handleAddToPlaylist = async (targetPlaylistId: string) => {
     await addTrackToPlaylist(targetPlaylistId, track);
-    setShowPlaylistPicker(false);
-    onClose();
+    handleClose();
   };
 
   const handleRemoveFromThisPlaylist = async () => {
     if (playlistId) {
       await removeTrackFromPlaylist(playlistId, track.id || track.videoId || '');
       onRemoveFromPlaylist?.();
-      onClose();
+      handleClose();
     }
   };
 
@@ -112,49 +133,48 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleClose}
     >
       <View style={styles.overlay}>
         <TouchableOpacity
           style={styles.backdrop}
-          onPress={() => {
-            setShowPlaylistPicker(false);
-            onClose();
-          }}
+          onPress={handleClose}
           activeOpacity={1}
         />
 
-        <View style={styles.sheetContainer}>
-          {/* Header */}
+        <GlassSurface style={styles.sheetContainer} borderRadius={28} intensity={55} strong>
+          <View style={styles.handleBar} />
+
           <View style={styles.header}>
             {track.thumbnail && (
-              <Image source={{ uri: track.thumbnail }} style={styles.headerImage} />
+              <Image
+                source={{ uri: track.thumbnail }}
+                style={styles.headerImage}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+              />
             )}
             <View style={styles.headerInfo}>
-              <Text style={styles.headerTitle} numberOfLines={1}>
+              <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
                 {track.title}
               </Text>
-              <Text style={styles.headerArtist} numberOfLines={1}>
+              <Text style={[styles.headerArtist, { color: theme.textSecondary }]} numberOfLines={1}>
                 {track.artist}
               </Text>
             </View>
             <TouchableOpacity
-              onPress={() => {
-                setShowPlaylistPicker(false);
-                onClose();
-              }}
-              style={styles.closeBtn}
+              onPress={handleClose}
+              style={[styles.closeBtn, { backgroundColor: theme.cardSurface }]}
             >
-              <X size={22} color={Colors.textSecondary} />
+              <X size={19} color={theme.text} />
             </TouchableOpacity>
           </View>
 
-          <View style={styles.divider} />
+          <View style={[styles.divider, { backgroundColor: theme.divider }]} />
 
           {showPlaylistPicker ? (
-            /* Playlist Picker View */
             <ScrollView style={styles.playlistPickerContainer}>
-              <Text style={styles.sectionTitle}>Add to playlist</Text>
+              <Text style={styles.sectionTitle}>ADD TO PLAYLIST</Text>
 
               {customPlaylists.map((pl, idx) => (
                 <TouchableOpacity
@@ -164,7 +184,7 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
                 >
                   <ListPlus size={20} color={Colors.text} />
                   <Text style={styles.optionText}>{pl.title}</Text>
-                  <Text style={styles.trackCountText}>({pl.trackCount || 0})</Text>
+                  <Text style={styles.trackCountText}>{pl.trackCount || 0}</Text>
                 </TouchableOpacity>
               ))}
 
@@ -176,23 +196,21 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
                     await handleAddToPlaylist(pl.id);
                   }}
                 >
-                  <Plus size={20} color={Colors.primary} />
-                  <Text style={[styles.optionText, { color: Colors.primary }]}>
+                  <Plus size={20} color={Colors.primaryLight} />
+                  <Text style={[styles.optionText, { color: Colors.primaryLight }]}>
                     Create New Playlist
                   </Text>
                 </TouchableOpacity>
               )}
             </ScrollView>
           ) : (
-            /* Main Actions List */
             <ScrollView style={styles.optionsList}>
-              {/* Option to Remove from Current Playlist if open inside a custom playlist */}
               {playlistId && (
                 <TouchableOpacity
                   style={styles.optionRow}
                   onPress={handleRemoveFromThisPlaylist}
                 >
-                  <Trash2 size={22} color={Colors.error} />
+                  <Trash2 size={20} color={Colors.error} />
                   <Text style={[styles.optionText, { color: Colors.error }]}>
                     Remove from this playlist
                   </Text>
@@ -204,12 +222,12 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
                 onPress={() => toggleLike(track)}
               >
                 <Heart
-                  size={22}
+                  size={20}
                   color={liked ? Colors.heart : Colors.text}
                   fill={liked ? Colors.heart : 'transparent'}
                 />
                 <Text style={styles.optionText}>
-                  {liked ? 'Remove from Liked Songs' : 'Like'}
+                  {liked ? 'Remove from Liked Songs' : 'Like Song'}
                 </Text>
               </TouchableOpacity>
 
@@ -220,16 +238,26 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
               >
                 {downloaded ? (
                   <>
-                    <Trash2 size={22} color={Colors.error} />
+                    <Trash2 size={20} color={Colors.error} />
                     <Text style={[styles.optionText, { color: Colors.error }]}>
-                      Remove from Downloads
+                      Remove Offline Download
                     </Text>
                   </>
                 ) : (
                   <>
-                    <ArrowDownToLine size={22} color={downloading ? Colors.primary : Colors.text} />
-                    <Text style={[styles.optionText, downloading && { color: Colors.primary }]}>
-                      {downloading ? `Downloading... ${downloadProgress}%` : 'Download Song'}
+                    <ArrowDownToLine
+                      size={20}
+                      color={downloading ? Colors.primaryLight : Colors.text}
+                    />
+                    <Text
+                      style={[
+                        styles.optionText,
+                        downloading && { color: Colors.primaryLight },
+                      ]}
+                    >
+                      {downloading
+                        ? `Downloading... ${downloadProgress}%`
+                        : 'Download for Offline'}
                     </Text>
                   </>
                 )}
@@ -239,46 +267,34 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
                 style={styles.optionRow}
                 onPress={() => setShowPlaylistPicker(true)}
               >
-                <ListPlus size={22} color={Colors.text} />
-                <Text style={styles.optionText}>Add to playlist</Text>
+                <ListPlus size={20} color={Colors.text} />
+                <Text style={styles.optionText}>Add to Playlist</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.optionRow}
-                onPress={handleAddToQueue}
-              >
-                <Plus size={22} color={Colors.text} />
-                <Text style={styles.optionText}>Add to queue</Text>
+              <TouchableOpacity style={styles.optionRow} onPress={handleAddToQueue}>
+                <Plus size={20} color={Colors.text} />
+                <Text style={styles.optionText}>Add to Up Next</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.optionRow}
-                onPress={handleStartRadio}
-              >
-                <Radio size={22} color={Colors.text} />
-                <Text style={styles.optionText}>Go to song radio</Text>
+              <TouchableOpacity style={styles.optionRow} onPress={handleStartRadio}>
+                <Radio size={20} color={Colors.text} />
+                <Text style={styles.optionText}>Start Song Radio</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.optionRow}
-                onPress={handleGoToArtist}
-              >
-                <User size={22} color={Colors.text} />
-                <Text style={styles.optionText}>View artist</Text>
+              <TouchableOpacity style={styles.optionRow} onPress={handleGoToArtist}>
+                <User size={20} color={Colors.text} />
+                <Text style={styles.optionText}>View Artist</Text>
               </TouchableOpacity>
 
               {track.albumId && (
-                <TouchableOpacity
-                  style={styles.optionRow}
-                  onPress={handleGoToAlbum}
-                >
-                  <Disc3 size={22} color={Colors.text} />
-                  <Text style={styles.optionText}>View album</Text>
+                <TouchableOpacity style={styles.optionRow} onPress={handleGoToAlbum}>
+                  <Disc3 size={20} color={Colors.text} />
+                  <Text style={styles.optionText}>View Album</Text>
                 </TouchableOpacity>
               )}
             </ScrollView>
           )}
-        </View>
+        </GlassSurface>
       </View>
     </Modal>
   );
@@ -287,19 +303,26 @@ export const TrackOptionsSheet: React.FC<TrackOptionsSheetProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
     justifyContent: 'flex-end',
   },
   backdrop: {
     flex: 1,
   },
   sheetContainer: {
-    backgroundColor: Colors.card,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: 16,
-    paddingBottom: 36,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    paddingBottom: 34,
     maxHeight: '80%',
+  },
+  handleBar: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    alignSelf: 'center',
+    marginTop: 10,
+    marginBottom: 12,
   },
   header: {
     flexDirection: 'row',
@@ -308,62 +331,69 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
   },
   headerImage: {
-    width: 50,
-    height: 50,
-    borderRadius: 8,
+    width: 52,
+    height: 52,
+    borderRadius: 12,
     marginRight: 14,
+    backgroundColor: Colors.cardHover,
   },
   headerInfo: {
     flex: 1,
   },
   headerTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: -0.3,
     color: Colors.text,
-    marginBottom: 4,
+    marginBottom: 3,
   },
   headerArtist: {
-    fontSize: 14,
+    fontSize: 13.5,
     color: Colors.textSecondary,
   },
   closeBtn: {
-    padding: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.glassSurface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   divider: {
-    height: 1,
-    backgroundColor: Colors.border,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: Colors.glassBorder,
   },
   optionsList: {
-    paddingTop: 8,
+    paddingTop: 6,
   },
   playlistPickerContainer: {
-    paddingTop: 8,
+    paddingTop: 6,
     maxHeight: 320,
   },
   sectionTitle: {
-    fontSize: 14,
+    fontSize: 10.5,
     fontWeight: '700',
-    color: Colors.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+    color: Colors.textSubdued,
+    letterSpacing: 1.3,
     paddingHorizontal: 20,
     paddingVertical: 12,
   },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 16,
-    paddingHorizontal: 20,
+    paddingVertical: 15,
+    paddingHorizontal: 22,
     gap: 16,
   },
   optionText: {
-    fontSize: 16,
-    fontWeight: '500',
+    fontSize: 15.5,
+    fontWeight: '600',
     color: Colors.text,
     flex: 1,
   },
   trackCountText: {
-    fontSize: 14,
+    fontSize: 13,
     color: Colors.textSecondary,
+    fontWeight: '600',
   },
 });

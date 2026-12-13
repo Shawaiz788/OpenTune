@@ -63,101 +63,142 @@ export class LyricsService {
     try {
       const headers = { 'User-Agent': this.userAgent, Accept: 'application/json' };
 
-      // 1. Try exact match by track_name & artist_name on LRCLib
-      let url = `${this.baseURL}/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`;
-      if (durationSec && durationSec > 0) url += `&duration=${Math.round(durationSec)}`;
+      // Fire LRCLib (exact + search) and plain-text fallbacks concurrently (Square parallel lyrics strategy)
+      const fetchLrclib = async (): Promise<LyricsData | null> => {
+        try {
+          let url = `${this.baseURL}/get?track_name=${encodeURIComponent(
+            title
+          )}&artist_name=${encodeURIComponent(artist)}`;
+          if (durationSec && durationSec > 0) url += `&duration=${Math.round(durationSec)}`;
 
-      let response = await fetch(url, { headers });
-      let data = response.ok ? await response.json() : null;
+          let response = await fetch(url, { headers });
+          let data = response.ok ? await response.json() : null;
 
-      // 2. If exact match not found, try search by title + artist on LRCLib
-      if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
-        const searchUrl = `${this.baseURL}/search?q=${encodeURIComponent(`${title} ${artist}`)}`;
-        response = await fetch(searchUrl, { headers });
-        if (response.ok) {
-          const results = await response.json();
-          if (Array.isArray(results) && results.length > 0) {
-            const withSynced = results.find((r: any) => r.syncedLyrics);
-            data = withSynced || results[0];
+          if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
+            const searchUrl = `${this.baseURL}/search?q=${encodeURIComponent(
+              `${title} ${artist}`
+            )}`;
+            response = await fetch(searchUrl, { headers });
+            if (response.ok) {
+              const results = await response.json();
+              if (Array.isArray(results) && results.length > 0) {
+                data = results.find((r: any) => r.syncedLyrics) || results[0];
+              }
+            }
           }
-        }
-      }
 
-      // 3. If still not found, search by title only on LRCLib
-      if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
-        const searchTitleUrl = `${this.baseURL}/search?track_name=${encodeURIComponent(title)}`;
-        response = await fetch(searchTitleUrl, { headers });
-        if (response.ok) {
-          const results = await response.json();
-          if (Array.isArray(results) && results.length > 0) {
-            const withSynced = results.find((r: any) => r.syncedLyrics);
-            data = withSynced || results[0];
+          if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
+            const searchTitleUrl = `${this.baseURL}/search?track_name=${encodeURIComponent(
+              title
+            )}`;
+            response = await fetch(searchTitleUrl, { headers });
+            if (response.ok) {
+              const results = await response.json();
+              if (Array.isArray(results) && results.length > 0) {
+                data = results.find((r: any) => r.syncedLyrics) || results[0];
+              }
+            }
           }
-        }
-      }
 
-      if (data && (data.syncedLyrics || data.plainLyrics)) {
-        const syncedLyrics = data.syncedLyrics ? this.parseLRC(data.syncedLyrics) : undefined;
-        const result: LyricsData = {
-          success: true,
-          trackName: data.trackName || title,
-          artistName: data.artistName || artist,
-          plainLyrics: data.plainLyrics || undefined,
-          syncedLyrics,
-          rawSynced: data.syncedLyrics || undefined,
-        };
-        ApiCache.setLyrics(cacheKey, result).catch(() => {});
-        return result;
-      }
-
-      // 4. Fallback: Try Lyrics.ovh API for plain-text lyrics
-      try {
-        const ovhUrl = `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`;
-        const ovhRes = await fetch(ovhUrl, { signal: AbortSignal.timeout(3000) });
-        if (ovhRes.ok) {
-          const ovhData = await ovhRes.json();
-          if (ovhData.lyrics) {
-            const result: LyricsData = {
+          if (data && (data.syncedLyrics || data.plainLyrics)) {
+            return {
               success: true,
-              trackName: title,
-              artistName: artist,
-              plainLyrics: ovhData.lyrics,
+              trackName: data.trackName || title,
+              artistName: data.artistName || artist,
+              plainLyrics: data.plainLyrics || undefined,
+              syncedLyrics: data.syncedLyrics ? this.parseLRC(data.syncedLyrics) : undefined,
+              rawSynced: data.syncedLyrics || undefined,
             };
-            ApiCache.setLyrics(cacheKey, result).catch(() => {});
-            return result;
           }
+          return null;
+        } catch {
+          return null;
         }
-      } catch {
-        // Continue to next fallback
-      }
+      };
 
-      // 5. Fallback: Try Saavn Lyrics API
-      try {
-        const saavnSearch = await fetch(`https://saavn-api-zeta.vercel.app/api/search/songs?query=${encodeURIComponent(`${title} ${artist}`)}`, { signal: AbortSignal.timeout(3000) });
-        if (saavnSearch.ok) {
+      const fetchOvh = async (): Promise<LyricsData | null> => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        try {
+          const ovhUrl = `https://api.lyrics.ovh/v1/${encodeURIComponent(
+            artist
+          )}/${encodeURIComponent(title)}`;
+          const ovhRes = await fetch(ovhUrl, { signal: controller.signal });
+          clearTimeout(timer);
+          if (ovhRes.ok) {
+            const ovhData = await ovhRes.json();
+            if (ovhData.lyrics) {
+              return {
+                success: true,
+                trackName: title,
+                artistName: artist,
+                plainLyrics: ovhData.lyrics,
+              };
+            }
+          }
+          return null;
+        } catch {
+          clearTimeout(timer);
+          return null;
+        }
+      };
+
+      const fetchSaavnLyrics = async (): Promise<LyricsData | null> => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        try {
+          const saavnSearch = await fetch(
+            `https://saavn-api-zeta.vercel.app/api/search/songs?query=${encodeURIComponent(
+              `${title} ${artist}`
+            )}`,
+            { signal: controller.signal }
+          );
+          clearTimeout(timer);
+          if (!saavnSearch.ok) return null;
           const sJson = await saavnSearch.json();
           const first = sJson.data?.results?.[0];
           if (first && (first.hasLyrics === 'true' || first.hasLyrics === true)) {
-            const lRes = await fetch(`https://saavn-api-zeta.vercel.app/api/lyrics?id=${first.id}`);
+            const lRes = await fetch(
+              `https://saavn-api-zeta.vercel.app/api/lyrics?id=${first.id}`
+            );
             if (lRes.ok) {
               const lJson = await lRes.json();
               if (lJson.data?.lyrics) {
-                // Strip out HTML tags if present
-                const cleanPlain = lJson.data.lyrics.replace(/<br\s*[\/]?>/gi, '\n').replace(/<[^>]*>/g, '');
-                const result: LyricsData = {
+                const cleanPlain = lJson.data.lyrics
+                  .replace(/<br\s*[/]?>/gi, '\n')
+                  .replace(/<[^>]*>/g, '');
+                return {
                   success: true,
                   trackName: title,
                   artistName: artist,
                   plainLyrics: cleanPlain,
                 };
-                ApiCache.setLyrics(cacheKey, result).catch(() => {});
-                return result;
               }
             }
           }
+          return null;
+        } catch {
+          clearTimeout(timer);
+          return null;
         }
-      } catch {
-        // Continue
+      };
+
+      const [lrcResult, ovhResult, saavnResult] = await Promise.all([
+        fetchLrclib(),
+        fetchOvh(),
+        fetchSaavnLyrics(),
+      ]);
+
+      // Rank synced > plain
+      const best =
+        (lrcResult?.syncedLyrics?.length ? lrcResult : null) ||
+        lrcResult ||
+        ovhResult ||
+        saavnResult;
+
+      if (best?.success) {
+        ApiCache.setLyrics(cacheKey, best).catch(() => {});
+        return best;
       }
 
       return { success: false };

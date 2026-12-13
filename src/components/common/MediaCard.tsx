@@ -1,6 +1,9 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
-import Colors from '../../constants/Colors';
+import { View, Text, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
+import { Music2 } from 'lucide-react-native';
+import { usePreferences } from '../../context/PreferencesContext';
+import { ScalePressable } from './ScalePressable';
 
 interface MediaCardProps {
   title: string;
@@ -16,40 +19,57 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   subtitle,
   imageUrl,
   isCircular = false,
-  size = 148,
+  size = 152,
   onPress,
 }) => {
+  const { theme } = usePreferences();
+  const radius = isCircular ? 999 : theme.cardRadius;
+
   return (
-    <TouchableOpacity
+    <ScalePressable
       style={[styles.container, { width: size }]}
       onPress={onPress}
-      activeOpacity={0.7}
+      scaleTo={0.96}
     >
       <View
         style={[
           styles.imageWrapper,
-          { width: size, height: size },
-          isCircular && styles.circular,
+          {
+            width: size,
+            height: size,
+            borderRadius: radius,
+            backgroundColor: theme.surfaceRaised,
+            borderColor: theme.border,
+          },
         ]}
       >
         {imageUrl ? (
           <Image
             source={{ uri: imageUrl }}
-            style={[styles.image, isCircular && styles.circular]}
+            style={[styles.image, { borderRadius: radius }]}
+            contentFit="cover"
+            transition={240}
+            cachePolicy="memory-disk"
           />
         ) : (
           <View
             style={[
               styles.image,
               styles.placeholder,
-              isCircular && styles.circular,
+              { borderRadius: radius, backgroundColor: theme.surfaceRaised },
             ]}
-          />
+          >
+            <Music2 size={28} color={theme.textSubdued} />
+          </View>
         )}
       </View>
 
       <Text
-        style={[styles.title, isCircular && styles.centerText]}
+        style={[
+          styles.title,
+          { color: theme.text },
+          isCircular && styles.centerText,
+        ]}
         numberOfLines={1}
       >
         {title}
@@ -57,51 +77,52 @@ export const MediaCard: React.FC<MediaCardProps> = ({
 
       {subtitle ? (
         <Text
-          style={[styles.subtitle, isCircular && styles.centerText]}
-          numberOfLines={2}
+          style={[
+            styles.subtitle,
+            { color: theme.textSecondary },
+            isCircular && styles.centerText,
+          ]}
+          numberOfLines={1}
         >
           {subtitle}
         </Text>
       ) : null}
-    </TouchableOpacity>
+    </ScalePressable>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    marginRight: 16,
+    marginRight: 13,
   },
   imageWrapper: {
-    backgroundColor: Colors.cardHover,
-    borderRadius: 8,
     overflow: 'hidden',
-    marginBottom: 8,
-    elevation: 4,
+    marginBottom: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    elevation: 8,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
   },
   image: {
     width: '100%',
     height: '100%',
   },
-  circular: {
-    borderRadius: 999,
-  },
   placeholder: {
-    backgroundColor: Colors.cardHover,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
-    color: Colors.text,
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 14.5,
+    fontWeight: '600',
+    letterSpacing: -0.2,
     marginBottom: 2,
   },
   subtitle: {
-    color: Colors.textSecondary,
     fontSize: 12,
     lineHeight: 16,
+    fontWeight: '400',
   },
   centerText: {
     textAlign: 'center',

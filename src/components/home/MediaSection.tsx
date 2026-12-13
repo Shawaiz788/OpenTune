@@ -6,7 +6,7 @@ import {
   StyleSheet,
   TouchableOpacity,
 } from 'react-native';
-import Colors from '../../constants/Colors';
+import { usePreferences } from '../../context/PreferencesContext';
 import { MediaCard } from '../common/MediaCard';
 
 export interface MediaSectionItem {
@@ -30,22 +30,31 @@ export const MediaSection: React.FC<MediaSectionProps> = ({
   title,
   subtitle,
   items,
-  cardSize = 148,
+  cardSize = 152,
   onSeeAll,
 }) => {
+  const { theme } = usePreferences();
+
   if (!items || items.length === 0) return null;
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <View style={styles.titleWrapper}>
-          <Text style={styles.title}>{title}</Text>
-          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+          {subtitle ? (
+            <Text style={[styles.subtitle, { color: theme.textSubdued }]}>
+              {subtitle.toUpperCase()}
+            </Text>
+          ) : null}
+          <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
         </View>
 
         {onSeeAll && (
-          <TouchableOpacity onPress={onSeeAll}>
-            <Text style={styles.seeAllText}>See all</Text>
+          <TouchableOpacity
+            onPress={onSeeAll}
+            style={[styles.seeAllBtn, { backgroundColor: theme.cardSurface }]}
+          >
+            <Text style={[styles.seeAllText, { color: theme.textSecondary }]}>See all</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -79,30 +88,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    marginBottom: 12,
+    paddingHorizontal: 22,
+    marginBottom: 14,
   },
   titleWrapper: {
     flex: 1,
   },
-  title: {
-    color: Colors.text,
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-  },
   subtitle: {
-    color: Colors.textSecondary,
-    fontSize: 13,
-    marginTop: 2,
+    fontSize: 10.5,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+    marginBottom: 3,
+  },
+  title: {
+    fontSize: 23,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+  },
+  seeAllBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
   },
   seeAllText: {
-    color: Colors.textSecondary,
     fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
+    fontWeight: '600',
   },
   scrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
   },
 });

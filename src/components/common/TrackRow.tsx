@@ -1,11 +1,13 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
-import { Heart, MoreVertical, Music2, ArrowDownToLine, Check } from 'lucide-react-native';
-import Colors from '../../constants/Colors';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
+import { Heart, MoreHorizontal, Music2, ArrowDownToLine, Volume2 } from 'lucide-react-native';
 import { Track } from '../../types/music';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { useLibrary } from '../../context/LibraryContext';
 import { useDownload } from '../../context/DownloadContext';
+import { usePreferences } from '../../context/PreferencesContext';
+import { ScalePressable } from './ScalePressable';
 
 interface TrackRowProps {
   track: Track;
@@ -24,12 +26,17 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 }) => {
   const { currentTrack, isPlaying, playTrack, togglePlayPause } = useAudioPlayer();
   const { isLiked, toggleLike } = useLibrary();
-  const { isDownloaded, isDownloading } = useDownload();
+  const { isDownloaded } = useDownload();
+  const { theme, prefs } = usePreferences();
 
-  const isCurrent = currentTrack?.id === track.id || (track.videoId && currentTrack?.videoId === track.videoId);
+  const isCurrent =
+    currentTrack?.id === track.id ||
+    (Boolean(track.videoId) && currentTrack?.videoId === track.videoId);
   const liked = isLiked(track.id || track.videoId || '');
   const downloaded = isDownloaded(track.id || track.videoId || '');
-  const downloading = isDownloading(track.id || track.videoId || '');
+
+  const thumbSize = prefs.compactMode ? 42 : 48;
+  const thumbRadius = prefs.cardCornerStyle === 'sharp' ? 6 : 10;
 
   const handlePress = () => {
     if (isCurrent) {
@@ -40,39 +47,90 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   };
 
   return (
-    <TouchableOpacity
-      style={[styles.container, isCurrent && styles.activeContainer]}
+    <ScalePressable
+      style={[
+        styles.container,
+        { paddingVertical: prefs.compactMode ? 6 : 9 },
+        isCurrent && {
+          backgroundColor: theme.accentSoft,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: theme.accentBorder,
+        },
+      ]}
       onPress={handlePress}
-      activeOpacity={0.7}
+      scaleTo={0.985}
     >
       {showIndex && index !== undefined && (
-        <Text style={[styles.indexText, isCurrent && styles.activeText]}>
-          {index + 1}
-        </Text>
-      )}
-
-      {track.thumbnail ? (
-        <Image source={{ uri: track.thumbnail }} style={styles.thumbnail} />
-      ) : (
-        <View style={[styles.thumbnail, styles.placeholderThumbnail]}>
-          <Music2 size={18} color={Colors.textSecondary} />
+        <View style={styles.indexSlot}>
+          {isCurrent && isPlaying ? (
+            <Volume2 size={15} color={theme.accent} />
+          ) : (
+            <Text
+              style={[
+                styles.indexText,
+                { color: isCurrent ? theme.accent : theme.textSubdued },
+              ]}
+            >
+              {index + 1}
+            </Text>
+          )}
         </View>
       )}
 
+      <View
+        style={[
+          styles.thumbWrap,
+          {
+            borderRadius: thumbRadius,
+            borderColor: isCurrent ? theme.accent : theme.border,
+          },
+        ]}
+      >
+        {track.thumbnail ? (
+          <Image
+            source={{ uri: track.thumbnail }}
+            style={{
+              width: thumbSize,
+              height: thumbSize,
+              backgroundColor: theme.surfaceRaised,
+            }}
+            contentFit="cover"
+            transition={200}
+            cachePolicy="memory-disk"
+          />
+        ) : (
+          <View
+            style={[
+              styles.placeholderThumbnail,
+              {
+                width: thumbSize,
+                height: thumbSize,
+                backgroundColor: theme.surfaceRaised,
+              },
+            ]}
+          >
+            <Music2 size={17} color={theme.textSubdued} />
+          </View>
+        )}
+      </View>
+
       <View style={styles.infoContainer}>
         <Text
-          style={[styles.title, isCurrent && styles.activeText]}
+          style={[
+            styles.title,
+            { color: isCurrent ? theme.accent : theme.text },
+          ]}
           numberOfLines={1}
         >
           {track.title}
         </Text>
         <View style={styles.artistRow}>
           {downloaded && (
-            <View style={styles.downloadIconBadge}>
-              <ArrowDownToLine size={11} color="#000000" />
+            <View style={[styles.downloadIconBadge, { backgroundColor: theme.accent }]}>
+              <ArrowDownToLine size={9} color={theme.onAccent} strokeWidth={2.8} />
             </View>
           )}
-          <Text style={styles.artist} numberOfLines={1}>
+          <Text style={[styles.artist, { color: theme.textSecondary }]} numberOfLines={1}>
             {track.artist || 'Unknown Artist'}
           </Text>
         </View>
@@ -81,12 +139,12 @@ export const TrackRow: React.FC<TrackRowProps> = ({
       <TouchableOpacity
         style={styles.actionButton}
         onPress={() => toggleLike(track)}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
       >
         <Heart
           size={18}
-          color={liked ? Colors.heart : Colors.textSubdued}
-          fill={liked ? Colors.heart : 'transparent'}
+          color={liked ? theme.heart : theme.textSubdued}
+          fill={liked ? theme.heart : 'transparent'}
         />
       </TouchableOpacity>
 
@@ -94,12 +152,12 @@ export const TrackRow: React.FC<TrackRowProps> = ({
         <TouchableOpacity
           style={styles.actionButton}
           onPress={() => onOptionsPress(track)}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
         >
-          <MoreVertical size={18} color={Colors.textSecondary} />
+          <MoreHorizontal size={18} color={theme.textSecondary} />
         </TouchableOpacity>
       )}
-    </TouchableOpacity>
+    </ScalePressable>
   );
 };
 
@@ -107,26 +165,24 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 8,
+    paddingHorizontal: 14,
+    marginHorizontal: 8,
+    borderRadius: 14,
   },
-  activeContainer: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  indexText: {
-    color: Colors.textSecondary,
-    fontSize: 14,
+  indexSlot: {
     width: 24,
-    fontWeight: '500',
-    textAlign: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: 8,
   },
-  thumbnail: {
-    width: 48,
-    height: 48,
-    borderRadius: 4,
-    backgroundColor: Colors.cardHover,
+  indexText: {
+    fontSize: 13,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  thumbWrap: {
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
   },
   placeholderThumbnail: {
     alignItems: 'center',
@@ -138,10 +194,10 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   title: {
-    color: Colors.text,
     fontSize: 15,
     fontWeight: '600',
-    marginBottom: 3,
+    letterSpacing: -0.15,
+    marginBottom: 2,
   },
   artistRow: {
     flexDirection: 'row',
@@ -151,21 +207,17 @@ const styles = StyleSheet.create({
     width: 14,
     height: 14,
     borderRadius: 7,
-    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 5,
   },
   artist: {
-    color: Colors.textSecondary,
-    fontSize: 13,
+    fontSize: 12.5,
+    fontWeight: '400',
     flex: 1,
   },
-  activeText: {
-    color: Colors.primary,
-  },
   actionButton: {
-    padding: 6,
-    marginLeft: 4,
+    padding: 7,
+    marginLeft: 2,
   },
 });

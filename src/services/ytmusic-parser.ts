@@ -220,14 +220,27 @@ export function parseTwoRowItem(item: any): any {
   };
 }
 
+/**
+ * Upscale YouTube / GoogleUserContent thumbnails cleanly without 404s
+ * (inspired by Square's Thumbnails upscaler).
+ */
 export function cleanThumbnail(url?: string, highRes = false): string {
   if (!url) return '';
   let cleaned = url.replace(/^\/\//, 'https://');
-  if (highRes) {
-    cleaned = cleaned.replace(/=w\d+-h\d+[^=]*/, '=w800-h800-l90-rj');
-    cleaned = cleaned.replace(/=s\d+[^=]*/, '=s800');
-  } else {
-    cleaned = cleaned.replace(/=w\d+-h\d+[^=]*/, '=w300-h300-l90-rj');
+  const size = highRes ? 720 : 360;
+
+  if (cleaned.includes('googleusercontent.com')) {
+    if (/=w\d+-h\d+/.test(cleaned)) {
+      cleaned = cleaned.replace(/=w\d+-h\d+[^=&]*/, `=w${size}-h${size}-p-l90-rj`);
+    } else if (/=s\d+/.test(cleaned)) {
+      cleaned = cleaned.replace(/=s\d+[^=&]*/, `=s${size}`);
+    }
+  } else if (cleaned.includes('yt3.ggpht.com')) {
+    cleaned = cleaned.replace(/=s\d+[^=&]*/, `=s${size}`);
+  } else if (cleaned.includes('i.ytimg.com/vi/') && highRes) {
+    // sddefault.jpg is reliably present across all videos, whereas maxresdefault.jpg often 404s
+    cleaned = cleaned.replace(/\/(default|mqdefault|hqdefault)\.jpg/, '/sddefault.jpg');
   }
+
   return cleaned;
 }

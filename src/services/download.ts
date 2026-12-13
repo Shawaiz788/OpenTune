@@ -103,61 +103,71 @@ export class DownloadService {
     const localAudioUri = `${DOWNLOAD_DIR}${safeId}.mp3`;
     const localThumbnailUri = `${DOWNLOAD_DIR}${safeId}.jpg`;
 
-    // 1. Resolve audio stream URL (0ms cache hit if played or previously resolved)
-    const streamUrl = await StreamingService.getDownloadStream(
+    // 1. Resolve audio stream URL + fallback candidates
+    const streamInfo = await StreamingService.getDownloadStreamInfo(
       track.title,
       track.artist,
       track.videoId || track.id,
       track.durationSec
     );
-    if (!streamUrl) {
+    if (!streamInfo?.url) {
       throw new Error('Unable to resolve audio stream for download');
     }
+
+    const candidates = [
+      { url: streamInfo.url, headers: streamInfo.headers },
+      ...(streamInfo.fallbacks || []).map((f) => ({ url: f.url, headers: f.headers })),
+    ];
 
     let downloadSuccess = false;
     let lastError: any = null;
 
-    try {
+    for (const candidate of candidates) {
       try {
-        await FileSystem.deleteAsync(localAudioUri, { idempotent: true });
-      } catch {
-        // Ignore
-      }
+        try {
+          await FileSystem.deleteAsync(localAudioUri, { idempotent: true });
+        } catch {
+          // Ignore
+        }
 
-      const downloadResumable = FileSystem.createDownloadResumable(
-        streamUrl,
-        localAudioUri,
-        {
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            Accept: '*/*',
+        const downloadResumable = FileSystem.createDownloadResumable(
+          candidate.url,
+          localAudioUri,
+          {
+            headers: {
+              'User-Agent':
+                candidate.headers?.['User-Agent'] ||
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+              Accept: '*/*',
+              ...(candidate.headers || {}),
+            },
           },
-        },
-        (downloadProgress) => {
-          if (onProgress && downloadProgress.totalBytesExpectedToWrite > 0) {
-            const ratio =
-              downloadProgress.totalBytesWritten /
-              downloadProgress.totalBytesExpectedToWrite;
-            onProgress(Math.min(1, Math.max(0, ratio)));
+          (downloadProgress) => {
+            if (onProgress && downloadProgress.totalBytesExpectedToWrite > 0) {
+              const ratio =
+                downloadProgress.totalBytesWritten /
+                downloadProgress.totalBytesExpectedToWrite;
+              onProgress(Math.min(1, Math.max(0, ratio)));
+            }
+          }
+        );
+
+        this.activeDownloads.set(track.id, downloadResumable);
+        const downloadResult = await downloadResumable.downloadAsync();
+        this.activeDownloads.delete(track.id);
+
+        if (downloadResult && (downloadResult.status === 200 || downloadResult.status === 206)) {
+          const fileInfo = await FileSystem.getInfoAsync(localAudioUri);
+          if (fileInfo.exists && (fileInfo as any).size > 20000) {
+            downloadSuccess = true;
+            if (onProgress) onProgress(1);
+            break;
           }
         }
-      );
-
-      this.activeDownloads.set(track.id, downloadResumable);
-      const downloadResult = await downloadResumable.downloadAsync();
-      this.activeDownloads.delete(track.id);
-
-      if (downloadResult && (downloadResult.status === 200 || downloadResult.status === 206)) {
-        const fileInfo = await FileSystem.getInfoAsync(localAudioUri);
-        if (fileInfo.exists && (fileInfo as any).size > 20000) {
-          downloadSuccess = true;
-          if (onProgress) onProgress(1);
-        }
+      } catch (err: any) {
+        lastError = err;
+        this.activeDownloads.delete(track.id);
       }
-    } catch (err: any) {
-      lastError = err;
-      this.activeDownloads.delete(track.id);
     }
 
     if (!downloadSuccess) {

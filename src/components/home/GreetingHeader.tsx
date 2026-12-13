@@ -1,17 +1,32 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
-import { Bell, Clock, Settings, User } from 'lucide-react-native';
-import Colors from '../../constants/Colors';
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { Clock, Settings } from 'lucide-react-native';
+import { usePreferences } from '../../context/PreferencesContext';
+
+export type HomeFilter = 'all' | 'trending' | 'artists' | 'playlists';
 
 interface GreetingHeaderProps {
-  activeFilter: 'all' | 'music' | 'podcasts';
-  onFilterChange: (filter: 'all' | 'music' | 'podcasts') => void;
+  activeFilter: HomeFilter;
+  onFilterChange: (filter: HomeFilter) => void;
+  onOpenSettings: () => void;
+  onOpenHistory: () => void;
 }
+
+const FILTERS: { id: HomeFilter; label: string }[] = [
+  { id: 'all', label: 'For You' },
+  { id: 'trending', label: 'Trending' },
+  { id: 'artists', label: 'Artists' },
+  { id: 'playlists', label: 'Playlists' },
+];
 
 export const GreetingHeader: React.FC<GreetingHeaderProps> = ({
   activeFilter,
   onFilterChange,
+  onOpenSettings,
+  onOpenHistory,
 }) => {
+  const { theme } = usePreferences();
+
   const getGreeting = () => {
     const hour = new Date().getHours();
     if (hour < 12) return 'Good morning';
@@ -21,133 +36,132 @@ export const GreetingHeader: React.FC<GreetingHeaderProps> = ({
 
   return (
     <View style={styles.container}>
-      {/* Top Header Row with Profile & Icons */}
       <View style={styles.topRow}>
-        <View style={styles.profileWrapper}>
-          <Image
-            source={require('../../../assets/images/OpenTune.png')}
-            style={styles.avatarImage}
-          />
-          <Text style={styles.greetingText}>{getGreeting()}</Text>
+        <View style={styles.titleBlock}>
+          <Text style={[styles.overline, { color: theme.textSubdued }]}>OPENTUNE</Text>
+          <Text style={[styles.greetingText, { color: theme.text }]}>{getGreeting()}</Text>
         </View>
 
         <View style={styles.iconsRow}>
-          <TouchableOpacity style={styles.iconBtn}>
-            <Bell size={22} color={Colors.text} />
+          <TouchableOpacity
+            style={[
+              styles.iconBtn,
+              { backgroundColor: theme.cardSurface, borderColor: theme.border },
+            ]}
+            onPress={onOpenHistory}
+            activeOpacity={0.75}
+          >
+            <Clock size={19} color={theme.text} strokeWidth={2} />
           </TouchableOpacity>
-          <TouchableOpacity style={styles.iconBtn}>
-            <Clock size={22} color={Colors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.iconBtn}>
-            <Settings size={22} color={Colors.text} />
+          <TouchableOpacity
+            style={[
+              styles.iconBtn,
+              { backgroundColor: theme.cardSurface, borderColor: theme.border },
+            ]}
+            onPress={onOpenSettings}
+            activeOpacity={0.75}
+          >
+            <Settings size={19} color={theme.text} strokeWidth={2} />
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Filter Pills */}
-      <View style={styles.pillsRow}>
-        <TouchableOpacity
-          style={[styles.pill, activeFilter === 'all' && styles.activePill]}
-          onPress={() => onFilterChange('all')}
-        >
-          <Text
-            style={[
-              styles.pillText,
-              activeFilter === 'all' && styles.activePillText,
-            ]}
-          >
-            All
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.pill, activeFilter === 'music' && styles.activePill]}
-          onPress={() => onFilterChange('music')}
-        >
-          <Text
-            style={[
-              styles.pillText,
-              activeFilter === 'music' && styles.activePillText,
-            ]}
-          >
-            Music
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.pill, activeFilter === 'podcasts' && styles.activePill]}
-          onPress={() => onFilterChange('podcasts')}
-        >
-          <Text
-            style={[
-              styles.pillText,
-              activeFilter === 'podcasts' && styles.activePillText,
-            ]}
-          >
-            Podcasts
-          </Text>
-        </TouchableOpacity>
-      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.pillsRow}
+      >
+        {FILTERS.map((f) => {
+          const active = activeFilter === f.id;
+          return (
+            <TouchableOpacity
+              key={f.id}
+              style={[
+                styles.pill,
+                {
+                  backgroundColor: active ? theme.chipActiveBg : theme.chipBg,
+                  borderColor: active ? theme.chipActiveBg : theme.border,
+                },
+              ]}
+              onPress={() => onFilterChange(f.id)}
+              activeOpacity={0.75}
+            >
+              <Text
+                style={[
+                  styles.pillText,
+                  { color: active ? theme.chipActiveText : theme.textSecondary },
+                  active && styles.activePillText,
+                ]}
+              >
+                {f.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 16,
+    paddingTop: 16,
+    paddingBottom: 18,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 22,
     marginBottom: 16,
   },
-  profileWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  titleBlock: {
+    flex: 1,
+    paddingRight: 12,
   },
-  avatarImage: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    marginRight: 10,
+  overline: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+    marginBottom: 3,
   },
   greetingText: {
-    color: Colors.text,
-    fontSize: 22,
-    fontWeight: '800',
+    fontSize: 30,
+    fontWeight: '700',
+    letterSpacing: -1.0,
   },
   iconsRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
   },
   iconBtn: {
-    padding: 6,
-    marginLeft: 8,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pillsRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: 20,
+    gap: 8,
   },
   pill: {
-    paddingVertical: 7,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    marginRight: 8,
-  },
-  activePill: {
-    backgroundColor: Colors.primary,
+    height: 34,
+    paddingHorizontal: 15,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pillText: {
-    color: Colors.text,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 13.5,
+    fontWeight: '500',
   },
   activePillText: {
-    color: '#000000',
     fontWeight: '700',
   },
 });

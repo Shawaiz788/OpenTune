@@ -9,8 +9,10 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import Colors from '../../constants/Colors';
+import Colors, { Radii } from '../../constants/Colors';
 import { useLibrary } from '../../context/LibraryContext';
+import { usePreferences } from '../../context/PreferencesContext';
+import { GlassSurface } from '../common/GlassSurface';
 
 interface CreatePlaylistModalProps {
   visible: boolean;
@@ -24,6 +26,7 @@ export const CreatePlaylistModal: React.FC<CreatePlaylistModalProps> = ({
   onCreated,
 }) => {
   const { createPlaylist } = useLibrary();
+  const { theme } = usePreferences();
   const [name, setName] = useState('');
 
   const handleCreate = async () => {
@@ -47,15 +50,23 @@ export const CreatePlaylistModal: React.FC<CreatePlaylistModalProps> = ({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.overlay}
       >
-        <View style={styles.dialog}>
-          <Text style={styles.title}>Give your playlist a name</Text>
+        <GlassSurface style={styles.dialog} borderRadius={24} intensity={55} strong>
+          <Text style={[styles.eyebrow, { color: theme.textSubdued }]}>NEW PLAYLIST</Text>
+          <Text style={[styles.title, { color: theme.text }]}>Name your playlist</Text>
 
           <TextInput
-            style={styles.input}
+            style={[
+              styles.input,
+              {
+                color: theme.text,
+                backgroundColor: theme.cardSurface,
+                borderColor: theme.border,
+              },
+            ]}
             value={name}
             onChangeText={setName}
-            placeholder="My Playlist"
-            placeholderTextColor={Colors.textSubdued}
+            placeholder="Late Night Drives..."
+            placeholderTextColor={theme.textSubdued}
             autoFocus
             selectTextOnFocus
             returnKeyType="done"
@@ -64,28 +75,28 @@ export const CreatePlaylistModal: React.FC<CreatePlaylistModalProps> = ({
 
           <View style={styles.buttonRow}>
             <TouchableOpacity
-              style={[styles.btn, styles.cancelBtn]}
+              style={[styles.btn, { backgroundColor: theme.cardSurface }]}
               onPress={() => {
                 setName('');
                 onClose();
               }}
             >
-              <Text style={styles.cancelBtnText}>Cancel</Text>
+              <Text style={[styles.cancelBtnText, { color: theme.textSecondary }]}>Cancel</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[
                 styles.btn,
-                styles.createBtn,
+                { backgroundColor: theme.accent },
                 !name.trim() && styles.disabledBtn,
               ]}
               onPress={handleCreate}
               disabled={!name.trim()}
             >
-              <Text style={styles.createBtnText}>Create</Text>
+              <Text style={[styles.createBtnText, { color: theme.onAccent }]}>Create</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </GlassSurface>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -94,48 +105,57 @@ export const CreatePlaylistModal: React.FC<CreatePlaylistModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(0, 0, 0, 0.76)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
   dialog: {
     width: '100%',
-    backgroundColor: Colors.backgroundElevated,
-    borderRadius: 16,
     padding: 24,
     alignItems: 'center',
   },
+  eyebrow: {
+    color: Colors.primaryLight,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+    marginBottom: 4,
+  },
   title: {
     color: Colors.text,
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.4,
     marginBottom: 20,
     textAlign: 'center',
   },
   input: {
     width: '100%',
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.glassSpecular,
+    borderRadius: 14,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 13,
     color: Colors.text,
-    fontSize: 16,
-    marginBottom: 24,
+    fontSize: 15.5,
+    fontWeight: '600',
+    marginBottom: 22,
   },
   buttonRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     width: '100%',
-    gap: 12,
+    gap: 10,
   },
   btn: {
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 20,
+    paddingVertical: 11,
+    paddingHorizontal: 22,
+    borderRadius: Radii.pill,
   },
   cancelBtn: {
-    backgroundColor: 'transparent',
+    backgroundColor: Colors.glassSurface,
   },
   cancelBtnText: {
     color: Colors.textSecondary,
@@ -143,13 +163,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   createBtn: {
-    backgroundColor: Colors.primary,
+    backgroundColor: '#FFFFFF',
   },
   disabledBtn: {
-    opacity: 0.5,
+    opacity: 0.4,
   },
   createBtnText: {
-    color: '#000000',
+    color: '#0A0A0C',
     fontSize: 14,
     fontWeight: '700',
   },

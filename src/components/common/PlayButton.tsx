@@ -1,7 +1,8 @@
 import React from 'react';
-import { TouchableOpacity, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { Play, Pause } from 'lucide-react-native';
-import Colors from '../../constants/Colors';
+import { usePreferences } from '../../context/PreferencesContext';
+import { ScalePressable } from './ScalePressable';
 
 interface PlayButtonProps {
   isPlaying: boolean;
@@ -13,45 +14,47 @@ interface PlayButtonProps {
 export const PlayButton: React.FC<PlayButtonProps> = ({
   isPlaying,
   onPress,
-  size = 52,
+  size = 54,
   iconSize = 24,
 }) => {
+  const { theme } = usePreferences();
+
   return (
-    <TouchableOpacity
+    <ScalePressable
       style={[
         styles.button,
         {
           width: size,
           height: size,
           borderRadius: size / 2,
+          backgroundColor: theme.accent,
         },
       ]}
       onPress={onPress}
-      activeOpacity={0.8}
+      scaleTo={0.92}
     >
       {isPlaying ? (
-        <Pause size={iconSize} color="#000000" fill="#000000" />
+        <Pause size={iconSize} color={theme.onAccent} fill={theme.onAccent} />
       ) : (
         <Play
           size={iconSize}
-          color="#000000"
-          fill="#000000"
-          style={{ marginLeft: 2 }}
+          color={theme.onAccent}
+          fill={theme.onAccent}
+          style={{ marginLeft: 3 }}
         />
       )}
-    </TouchableOpacity>
+    </ScalePressable>
   );
 };
 
 const styles = StyleSheet.create({
   button: {
-    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     elevation: 8,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.34,
+    shadowRadius: 12,
   },
 });

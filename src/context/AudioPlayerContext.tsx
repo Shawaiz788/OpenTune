@@ -1,7 +1,13 @@
 /**
  * Global Audio Playback Context & Engine
- * 100% Native expo-audio (ExoPlayer on Android / AVPlayer on iOS)
- * Full background playback, lock screen controls, queue management, lyrics, and offline support
+ *
+ * 100% Native expo-audio (ExoPlayer on Android / AVPlayer on iOS) with:
+ * - Multi-tier direct stream resolution & fallback candidates
+ * - Custom HTTP headers forwarded to ExoPlayer/AVPlayer
+ * - Stall watchdog & 3-attempt position-preserving auto-recovery (Square-inspired)
+ * - Background next-track prefetching & BandwidthWatch adaptive quality
+ * - SponsorBlock `music_offtopic` intro/outro skipping
+ * - Full background playback, lock screen controls, queue, lyrics, and offline downloads
  */
 import { AudioPlayer, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
@@ -15,13 +21,24 @@ import React, {
 } from 'react';
 import { StyleSheet, View } from 'react-native';
 import YoutubePlayer, { YoutubeIframeRef } from 'react-native-youtube-iframe';
+import {
+  AudioQualityPreference,
+  BandwidthWatch,
+  EffectiveQualityTier,
+} from '../services/bandwidth-watch';
+import { ApiCache } from '../services/cache';
 import { DiscoveryService } from '../services/discovery';
 import { DownloadService } from '../services/download';
 import { LyricsService } from '../services/lyrics';
+import { SkipSegment, SponsorBlockService } from '../services/sponsorblock';
 import { StorageService } from '../services/storage';
-import { StreamingService } from '../services/streaming';
-import { ApiCache } from '../services/cache';
+import { StreamCandidate, StreamInfo, StreamingService } from '../services/streaming';
 import { LyricsData, RepeatMode, Track } from '../types/music';
+import { usePreferences } from './PreferencesContext';
+
+const STARTUP_STALL_TIMEOUT_MS = 9500;
+const RETRY_WINDOW_MS = 60_000;
+const MAX_RETRIES_IN_WINDOW = 3;
 
 interface AudioPlayerContextType {
   currentTrack: Track | null;
@@ -35,6 +52,13 @@ interface AudioPlayerContextType {
   repeatMode: RepeatMode;
   lyrics: LyricsData | null;
   isLoadingLyrics: boolean;
+  streamInfo: StreamInfo | null;
+  streamBadge: string;
+  audioQuality: AudioQualityPreference;
+  effectiveQuality: EffectiveQualityTier;
+  playbackError: string | null;
+  sleepTimerMinutes: number;
+  sleepTimerEndsAt: number | null;
   playTrack: (track: Track, newQueue?: Track[], startIndex?: number) => Promise<void>;
   togglePlayPause: () => Promise<void>;
   pause: () => Promise<void>;
@@ -49,14 +73,19 @@ interface AudioPlayerContextType {
   clearQueue: () => void;
   stopTrack: () => void;
   fetchLyricsForCurrentTrack: () => Promise<void>;
+  setAudioQuality: (pref: AudioQualityPreference) => Promise<void>;
+  retryCurrentTrack: () => Promise<void>;
+  setSleepTimer: (minutes: number) => void;
 }
 
 const AudioPlayerContext = createContext<AudioPlayerContextType | null>(null);
 
 export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Native audio player reference (ExoPlayer on Android / AVPlayer on iOS)
+  const { prefs } = usePreferences();
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+
   const playerRef = useRef<AudioPlayer | null>(null);
-  // YouTube player ref for tracks not on Saavn CDN (e.g. YouTube-exclusive songs like "Pal Pal")
   const ytRef = useRef<YoutubeIframeRef>(null);
   const activePlayerType = useRef<'native' | 'youtube' | null>(null);
   const playSessionRef = useRef<number>(0);
@@ -73,6 +102,14 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [lyrics, setLyrics] = useState<LyricsData | null>(null);
   const [isLoadingLyrics, setIsLoadingLyrics] = useState<boolean>(false);
   const [activeVideoId, setActiveVideoId] = useState<string>('');
+  const [streamInfo, setStreamInfo] = useState<StreamInfo | null>(null);
+  const [streamBadge, setStreamBadge] = useState<string>('STREAM');
+  const [audioQuality, setAudioQualityState] = useState<AudioQualityPreference>('auto');
+  const [effectiveQuality, setEffectiveQuality] = useState<EffectiveQualityTier>('high');
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [sleepTimerMinutes, setSleepTimerMinutes] = useState<number>(0);
+  const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(null);
+  const sleepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Sync refs
   const originalQueueRef = useRef<Track[]>([]);
@@ -89,8 +126,49 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const positionMillisRef = useRef<number>(positionMillis);
   positionMillisRef.current = positionMillis;
 
-  // Initialize native audio session for background playback
+  // Watchdog, recovery & SponsorBlock refs
+  const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryStateRef = useRef<{ trackId: string; count: number; windowStartMs: number }>({
+    trackId: '',
+    count: 0,
+    windowStartMs: 0,
+  });
+  const sponsorSegmentsRef = useRef<SkipSegment[]>([]);
+  const skippedSegmentsRef = useRef<Set<number>>(new Set());
+
+  const clearStallTimer = useCallback(() => {
+    if (stallTimerRef.current) {
+      clearTimeout(stallTimerRef.current);
+      stallTimerRef.current = null;
+    }
+  }, []);
+
+  const destroyNativePlayer = useCallback(() => {
+    clearStallTimer();
+    if (playerRef.current) {
+      try {
+        playerRef.current.pause();
+        playerRef.current.clearLockScreenControls();
+        playerRef.current.remove();
+      } catch {
+        // ignore
+      }
+      playerRef.current = null;
+    }
+  }, [clearStallTimer]);
+
+  // Initialize native audio session and BandwidthWatch
   useEffect(() => {
+    BandwidthWatch.init().then(() => {
+      setAudioQualityState(BandwidthWatch.getPreference());
+      setEffectiveQuality(BandwidthWatch.getEffectiveTier());
+    });
+
+    const unsubBandwidth = BandwidthWatch.subscribe((pref, eff) => {
+      setAudioQualityState(pref);
+      setEffectiveQuality(eff);
+    });
+
     setAudioModeAsync({
       playsInSilentMode: true,
       shouldPlayInBackground: true,
@@ -101,18 +179,12 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
 
     return () => {
-      if (playerRef.current) {
-        try {
-          playerRef.current.clearLockScreenControls();
-          playerRef.current.pause();
-          playerRef.current.remove();
-          playerRef.current = null;
-        } catch { /* ignore */ }
-      }
+      unsubBandwidth();
+      destroyNativePlayer();
     };
-  }, []);
+  }, [destroyNativePlayer]);
 
-  // Poll playback progress when running in YouTube player fallback mode
+  // Poll playback progress when running in YouTube last-resort fallback mode
   useEffect(() => {
     let interval: ReturnType<typeof setInterval> | null = null;
     if (activePlayerType.current === 'youtube' && isPlaying) {
@@ -128,13 +200,61 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
               setDurationMillis(Math.floor(dur * 1000));
             }
           }
-        } catch { /* ignore */ }
+        } catch {
+          // ignore
+        }
       }, 500);
     }
     return () => {
       if (interval) clearInterval(interval);
     };
   }, [isPlaying, activeVideoId]);
+
+  const prefetchUpcoming = useCallback((q: Track[], idx: number) => {
+    if (!prefsRef.current.prefetchNextTrack) return;
+    if (idx >= 0 && idx + 1 < q.length) {
+      StreamingService.prefetchStream(q[idx + 1]);
+    }
+  }, []);
+
+  // Apply live playback speed whenever user updates it in Settings
+  useEffect(() => {
+    if (playerRef.current && typeof (playerRef.current as any).setPlaybackRate === 'function') {
+      try {
+        (playerRef.current as any).setPlaybackRate(prefs.playbackSpeed);
+      } catch {
+        // ignore unsupported platform
+      }
+    }
+  }, [prefs.playbackSpeed]);
+
+  const setSleepTimer = useCallback((minutes: number) => {
+    if (sleepTimerRef.current) {
+      clearTimeout(sleepTimerRef.current);
+      sleepTimerRef.current = null;
+    }
+    setSleepTimerMinutes(minutes);
+    if (minutes <= 0) {
+      setSleepTimerEndsAt(null);
+      return;
+    }
+    const endsAt = Date.now() + minutes * 60_000;
+    setSleepTimerEndsAt(endsAt);
+    sleepTimerRef.current = setTimeout(() => {
+      isPlayingRef.current = false;
+      setIsPlaying(false);
+      if (playerRef.current) {
+        try {
+          playerRef.current.pause();
+        } catch {
+          // ignore
+        }
+      }
+      setSleepTimerMinutes(0);
+      setSleepTimerEndsAt(null);
+      sleepTimerRef.current = null;
+    }, minutes * 60_000);
+  }, []);
 
   const fetchLyrics = useCallback(async (track: Track) => {
     setIsLoadingLyrics(true);
@@ -152,17 +272,443 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (currentTrack) await fetchLyrics(currentTrack);
   }, [currentTrack, fetchLyrics]);
 
+  // Forward declarations via refs so listeners always call the latest callbacks
+  const handleNextTrackRef = useRef<() => Promise<void>>(async () => {});
+  const playPreviousRef = useRef<() => Promise<void>>(async () => {});
+
+  const mountNativeStream = useCallback(
+    (
+      sessionId: number,
+      resolvedTrack: Track,
+      candidates: StreamCandidate[],
+      candidateIndex: number,
+      resumePositionSec = 0,
+      isOfflineFile = false
+    ) => {
+      if (sessionId !== playSessionRef.current) return;
+
+      const activeCandidate = candidates[candidateIndex];
+      if (!activeCandidate?.url) {
+        // Every native candidate failed — fall back to YouTube iframe engine as last resort
+        activePlayerType.current = 'youtube';
+        destroyNativePlayer();
+        const vid = resolvedTrack.videoId || resolvedTrack.id;
+        setStreamBadge('YT');
+        setActiveVideoId(vid);
+        setIsBuffering(true);
+        return;
+      }
+
+      destroyNativePlayer();
+      activePlayerType.current = 'native';
+      setActiveVideoId('');
+      setPlaybackError(null);
+
+      const loadStartedAt = Date.now();
+      let hasStartedPlaying = false;
+      let hasTriggeredFailover = false;
+
+      const currentStreamMeta: StreamInfo = {
+        url: activeCandidate.url,
+        bitrate: activeCandidate.bitrate,
+        quality: activeCandidate.quality,
+        codec: activeCandidate.codec,
+        mimeType: activeCandidate.mimeType,
+        source: activeCandidate.source,
+        headers: activeCandidate.headers,
+        fallbacks: candidates.slice(candidateIndex + 1),
+      };
+      setStreamInfo(currentStreamMeta);
+      setStreamBadge(StreamingService.formatQualityBadge(currentStreamMeta, isOfflineFile));
+
+      const triggerFailover = async (reason: string) => {
+        if (hasTriggeredFailover || sessionId !== playSessionRef.current) return;
+        hasTriggeredFailover = true;
+        clearStallTimer();
+        BandwidthWatch.recordStall();
+
+        const savedPosSec = Math.max(resumePositionSec, Math.floor(positionMillisRef.current / 1000));
+
+        // 1. Try next pre-resolved candidate immediately
+        if (candidateIndex + 1 < candidates.length) {
+          mountNativeStream(
+            sessionId,
+            resolvedTrack,
+            candidates,
+            candidateIndex + 1,
+            savedPosSec,
+            false
+          );
+          return;
+        }
+
+        // 2. Square-inspired 3-attempt position-preserving auto-recovery within 60s window
+        const now = Date.now();
+        const vid = resolvedTrack.videoId || resolvedTrack.id;
+        if (
+          retryStateRef.current.trackId !== vid ||
+          now - retryStateRef.current.windowStartMs > RETRY_WINDOW_MS
+        ) {
+          retryStateRef.current = { trackId: vid, count: 0, windowStartMs: now };
+        }
+
+        if (retryStateRef.current.count < MAX_RETRIES_IN_WINDOW && !isOfflineFile) {
+          retryStateRef.current.count += 1;
+          const attempt = retryStateRef.current.count;
+          setIsBuffering(true);
+
+          // Invalidate broken URL so next resolution gets fresh endpoints
+          await StreamingService.forgetStream(vid, resolvedTrack.title, resolvedTrack.artist);
+          await new Promise((r) => setTimeout(r, 1200 * attempt));
+          if (sessionId !== playSessionRef.current) return;
+
+          const fresh = await StreamingService.getAudioStream(
+            resolvedTrack.title,
+            resolvedTrack.artist,
+            vid,
+            resolvedTrack.durationSec,
+            { bypassCache: true }
+          );
+          if (sessionId !== playSessionRef.current) return;
+
+          if (fresh?.url) {
+            const freshCandidates: StreamCandidate[] = [
+              {
+                url: fresh.url,
+                source: fresh.source,
+                bitrate: fresh.bitrate,
+                codec: fresh.codec,
+                mimeType: fresh.mimeType,
+                headers: fresh.headers,
+                quality: fresh.quality,
+              },
+              ...(fresh.fallbacks || []),
+            ];
+            mountNativeStream(sessionId, resolvedTrack, freshCandidates, 0, savedPosSec, false);
+            return;
+          }
+        }
+
+        // 3. Absolute last resort: embedded YouTube engine so playback never gives up
+        console.warn(`Native stream failover (${reason}) — activating fallback engine`);
+        activePlayerType.current = 'youtube';
+        destroyNativePlayer();
+        setStreamBadge('YT');
+        setActiveVideoId(vid);
+        setIsBuffering(true);
+      };
+
+      try {
+        const audioSource = activeCandidate.headers
+          ? { uri: activeCandidate.url, headers: activeCandidate.headers }
+          : { uri: activeCandidate.url };
+
+        const player = createAudioPlayer(audioSource, { updateInterval: 350 });
+        playerRef.current = player;
+
+        // Startup stall watchdog: if ExoPlayer/AVPlayer never begins playing within 9.5s, failover!
+        stallTimerRef.current = setTimeout(() => {
+          if (!hasStartedPlaying && sessionId === playSessionRef.current) {
+            triggerFailover('startup_timeout');
+          }
+        }, STARTUP_STALL_TIMEOUT_MS);
+
+        player.addListener('playbackStatusUpdate', (status: any) => {
+          if (sessionId !== playSessionRef.current) return;
+
+          if (status.action === 'next' || status.userAction === 'next') {
+            handleNextTrackRef.current();
+            return;
+          }
+          if (status.action === 'prev' || status.userAction === 'prev') {
+            playPreviousRef.current();
+            return;
+          }
+
+          if (status.error) {
+            triggerFailover(String(status.error));
+            return;
+          }
+
+          if (status.currentTime !== undefined && status.currentTime >= 0) {
+            const posMs = Math.floor(status.currentTime * 1000);
+            setPositionMillis(posMs);
+
+            // SponsorBlock `music_offtopic` auto-skip (respects user toggle in Settings)
+            const segments = sponsorSegmentsRef.current;
+            if (prefsRef.current.sponsorBlockEnabled && segments.length > 0 && status.playing) {
+              for (let i = 0; i < segments.length; i++) {
+                const seg = segments[i];
+                if (
+                  !skippedSegmentsRef.current.has(i) &&
+                  status.currentTime >= seg.startSec &&
+                  status.currentTime < seg.endSec - 0.5
+                ) {
+                  skippedSegmentsRef.current.add(i);
+                  player.seekTo(seg.endSec);
+                  break;
+                }
+              }
+            }
+          }
+
+          if (status.duration !== undefined && status.duration > 0) {
+            setDurationMillis(Math.floor(status.duration * 1000));
+          }
+
+          if (status.playing) {
+            if (!hasStartedPlaying) {
+              hasStartedPlaying = true;
+              clearStallTimer();
+              BandwidthWatch.recordTrackStart(Date.now() - loadStartedAt, false);
+              if (resumePositionSec > 1) {
+                try {
+                  player.seekTo(resumePositionSec);
+                } catch {
+                  // ignore
+                }
+              }
+            }
+            setIsPlaying(true);
+            setIsBuffering(false);
+          } else if (status.isBuffering) {
+            setIsBuffering(true);
+          }
+
+          if (status.didJustFinish) {
+            if (repeatModeRef.current === 'one') {
+              skippedSegmentsRef.current.clear();
+              player.seekTo(0);
+              player.play();
+        if (
+          prefsRef.current.playbackSpeed !== 1 &&
+          typeof (player as any).setPlaybackRate === 'function'
+        ) {
+          try {
+            (player as any).setPlaybackRate(prefsRef.current.playbackSpeed);
+          } catch {
+            // ignore
+          }
+        }
+            } else {
+              handleNextTrackRef.current();
+            }
+          }
+        });
+
+        player.play();
+        if (
+          prefsRef.current.playbackSpeed !== 1 &&
+          typeof (player as any).setPlaybackRate === 'function'
+        ) {
+          try {
+            (player as any).setPlaybackRate(prefsRef.current.playbackSpeed);
+          } catch {
+            // ignore
+          }
+        }
+
+        try {
+          player.setActiveForLockScreen(
+            true,
+            {
+              title: resolvedTrack.title || 'Track',
+              artist: resolvedTrack.artist || 'Artist',
+              albumTitle: resolvedTrack.album || 'OpenTune',
+              artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
+            },
+            {
+              showSeekBackward: true,
+              showSeekForward: true,
+            }
+          );
+        } catch (lockScreenErr) {
+          console.warn('Lock screen registration warning:', lockScreenErr);
+        }
+      } catch (nativeErr: any) {
+        triggerFailover(nativeErr?.message || 'create_player_error');
+      }
+    },
+    [clearStallTimer, destroyNativePlayer]
+  );
+
+  const playTrack = useCallback(
+    async (track: Track, newQueue?: Track[], startIndex?: number) => {
+      const sessionId = ++playSessionRef.current;
+      destroyNativePlayer();
+      sponsorSegmentsRef.current = [];
+      skippedSegmentsRef.current.clear();
+
+      try {
+        // Instant 0ms UI feedback
+        setCurrentTrack(track);
+        setIsBuffering(true);
+        setPlaybackError(null);
+        setPositionMillis(0);
+        isPlayingRef.current = true;
+        setIsPlaying(true);
+
+        if (track.durationSec && track.durationSec > 0) {
+          setDurationMillis(track.durationSec * 1000);
+        }
+
+        // Queue synchronization (stores symbolic track objects only)
+        let activeQueue = queueRef.current;
+        let activeIdx = queueIndexRef.current;
+
+        if (newQueue && newQueue.length > 0) {
+          originalQueueRef.current = newQueue;
+          setQueue(newQueue);
+          queueRef.current = newQueue;
+          activeQueue = newQueue;
+          const index =
+            startIndex !== undefined
+              ? startIndex
+              : newQueue.findIndex((t) => t.id === track.id);
+          activeIdx = index >= 0 ? index : 0;
+          setQueueIndex(activeIdx);
+          queueIndexRef.current = activeIdx;
+        } else {
+          const existingIdx = queueRef.current.findIndex((t) => t.id === track.id);
+          if (existingIdx >= 0) {
+            activeIdx = existingIdx;
+            setQueueIndex(existingIdx);
+            queueIndexRef.current = existingIdx;
+          } else {
+            const updated = [...queueRef.current, track];
+            setQueue(updated);
+            queueRef.current = updated;
+            originalQueueRef.current = updated;
+            activeQueue = updated;
+            activeIdx = updated.length - 1;
+            setQueueIndex(activeIdx);
+            queueIndexRef.current = activeIdx;
+          }
+        }
+
+        // Prefetch next track in background (Square next-track prefetch strategy)
+        prefetchUpcoming(activeQueue, activeIdx);
+
+        // Fetch SponsorBlock non-music segments asynchronously
+        const vid = track.videoId || track.id;
+        if (vid) {
+          SponsorBlockService.getSkipSegments(vid)
+            .then((segs) => {
+              if (sessionId === playSessionRef.current) {
+                sponsorSegmentsRef.current = segs;
+              }
+            })
+            .catch(() => {});
+        }
+
+        // 1. Check offline downloaded file first
+        let localUri = track.localAudioUri;
+        if (!localUri) {
+          localUri = (await DownloadService.getLocalAudioUri(track.id)) || undefined;
+        }
+
+        if (sessionId !== playSessionRef.current) return;
+
+        const resolvedTrack: Track = {
+          ...track,
+          localAudioUri: localUri && localUri.startsWith('file://') ? localUri : undefined,
+        };
+        setCurrentTrack(resolvedTrack);
+        StorageService.addToRecentlyPlayed(resolvedTrack);
+        fetchLyrics(resolvedTrack);
+
+        // Auto-populate radio recommendations if queue has only 1 track
+        if (queueRef.current.length <= 1) {
+          DiscoveryService.getRadioTracks(vid, resolvedTrack.title, resolvedTrack.artist)
+            .then((recs) => {
+              if (recs.length > 0 && queueRef.current.length <= 1) {
+                const currentQ = queueRef.current;
+                const filtered = recs.filter((r) => !currentQ.some((e) => e.id === r.id));
+                const combined = [...currentQ, ...filtered];
+                setQueue(combined);
+                queueRef.current = combined;
+                originalQueueRef.current = combined;
+                prefetchUpcoming(combined, queueIndexRef.current);
+              }
+            })
+            .catch(() => {});
+        }
+
+        if (resolvedTrack.localAudioUri) {
+          mountNativeStream(
+            sessionId,
+            resolvedTrack,
+            [
+              {
+                url: resolvedTrack.localAudioUri,
+                source: 'offline_storage',
+                codec: 'OFFLINE',
+                quality: 'high',
+              },
+            ],
+            0,
+            0,
+            true
+          );
+          return;
+        }
+
+        // 2. Check synchronous 0ms memory cache, then resolve multi-tier verified streams
+        const tier = BandwidthWatch.getEffectiveTier();
+        let resolvedInfo: StreamInfo | null = ApiCache.getStreamSync(`${vid}_${tier}`);
+        if (!resolvedInfo?.url) {
+          resolvedInfo = await StreamingService.getAudioStream(
+            resolvedTrack.title,
+            resolvedTrack.artist,
+            vid,
+            resolvedTrack.durationSec
+          );
+        }
+
+        if (sessionId !== playSessionRef.current) return;
+
+        if (resolvedInfo?.url) {
+          const candidates: StreamCandidate[] = [
+            {
+              url: resolvedInfo.url,
+              source: resolvedInfo.source,
+              bitrate: resolvedInfo.bitrate,
+              codec: resolvedInfo.codec,
+              mimeType: resolvedInfo.mimeType,
+              headers: resolvedInfo.headers,
+              quality: resolvedInfo.quality,
+            },
+            ...(resolvedInfo.fallbacks || []),
+          ];
+          mountNativeStream(sessionId, resolvedTrack, candidates, 0, 0, false);
+        } else {
+          // Last-resort fallback to YouTube player engine
+          activePlayerType.current = 'youtube';
+          setStreamBadge('YT');
+          setActiveVideoId(vid);
+          setIsBuffering(true);
+        }
+      } catch (err: any) {
+        if (sessionId === playSessionRef.current) {
+          console.warn('Error playing track:', err);
+          setPlaybackError(err?.message || 'Unable to play track');
+          setIsBuffering(false);
+          setIsPlaying(false);
+        }
+      }
+    },
+    [destroyNativePlayer, fetchLyrics, mountNativeStream, prefetchUpcoming]
+  );
+
   const handleNextTrack = useCallback(async () => {
     const q = queueRef.current;
     const idx = queueIndexRef.current;
 
     if (idx >= 0 && idx + 1 < q.length) {
-      const nextTrack = q[idx + 1];
-      await playTrack(nextTrack, q, idx + 1);
+      await playTrack(q[idx + 1], q, idx + 1);
     } else if (repeatModeRef.current === 'all' && q.length > 0) {
       await playTrack(q[0], q, 0);
-    } else {
-      // Auto-generate recommendations so next track ALWAYS works seamlessly!
+    } else if (prefsRef.current.autoplayRadio) {
       const current = currentTrackRef.current;
       const radioTracks = await DiscoveryService.getRadioTracks(
         current?.videoId || current?.id,
@@ -176,234 +722,50 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       } else if (q.length > 0) {
         await playTrack(q[0], q, 0);
       }
+    } else {
+      isPlayingRef.current = false;
+      setIsPlaying(false);
     }
-  }, []);
+  }, [playTrack]);
 
-  const playTrack = useCallback(
-    async (track: Track, newQueue?: Track[], startIndex?: number) => {
-      // 1. Immediately increment session ID and synchronously pause/remove existing player
-      const sessionId = ++playSessionRef.current;
+  handleNextTrackRef.current = handleNextTrack;
 
+  const playPrevious = useCallback(async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (positionMillisRef.current > 3000) {
       if (playerRef.current) {
+        await playerRef.current.seekTo(0);
+      }
+      if (activePlayerType.current === 'youtube' && ytRef.current) {
         try {
-          playerRef.current.pause();
-          playerRef.current.clearLockScreenControls();
-          playerRef.current.remove();
-          playerRef.current = null;
-        } catch { /* ignore */ }
-      }
-
-      try {
-        // Immediately update current track for 0ms instant feedback in MiniPlayer & lists
-        setCurrentTrack(track);
-        setIsBuffering(true);
-        setPositionMillis(0);
-        isPlayingRef.current = true;
-        setIsPlaying(true);
-
-        if (track.durationSec && track.durationSec > 0) {
-          setDurationMillis(track.durationSec * 1000);
-        }
-
-        // Queue synchronization
-        if (newQueue && newQueue.length > 0) {
-          originalQueueRef.current = newQueue;
-          setQueue(newQueue);
-          queueRef.current = newQueue;
-          const index =
-            startIndex !== undefined
-              ? startIndex
-              : newQueue.findIndex((t) => t.id === track.id);
-          const resolvedIndex = index >= 0 ? index : 0;
-          setQueueIndex(resolvedIndex);
-          queueIndexRef.current = resolvedIndex;
-        } else {
-          const existingIdx = queueRef.current.findIndex((t) => t.id === track.id);
-          if (existingIdx >= 0) {
-            setQueueIndex(existingIdx);
-            queueIndexRef.current = existingIdx;
-          } else {
-            const updated = [...queueRef.current, track];
-            setQueue(updated);
-            queueRef.current = updated;
-            originalQueueRef.current = updated;
-            const newIdx = updated.length - 1;
-            setQueueIndex(newIdx);
-            queueIndexRef.current = newIdx;
-          }
-        }
-
-        // 2. Check if track is downloaded locally on device
-        let audioUri = track.localAudioUri;
-        if (!audioUri) {
-          audioUri = (await DownloadService.getLocalAudioUri(track.id)) || undefined;
-        }
-
-        // Check synchronous in-memory stream cache (0ms instant!)
-        if (!audioUri) {
-          const cachedStream = ApiCache.getStreamSync(track.videoId || track.id);
-          if (cachedStream?.url) {
-            audioUri = cachedStream.url;
-          }
-        }
-
-        // 3. If not in memory cache, resolve verified 320kbps native audio stream URL
-        if (!audioUri) {
-          const streamInfo = await StreamingService.getAudioStream(
-            track.title,
-            track.artist,
-            track.videoId || track.id,
-            track.durationSec
-          );
-          if (streamInfo?.url) {
-            audioUri = streamInfo.url;
-          }
-        }
-
-        // Check if a newer song was clicked while resolving this one
-        if (sessionId !== playSessionRef.current) {
-          return;
-        }
-
-        const resolvedTrack: Track = {
-          ...track,
-          localAudioUri: audioUri && audioUri.startsWith('file://') ? audioUri : undefined,
-        };
-        setCurrentTrack(resolvedTrack);
-
-        StorageService.addToRecentlyPlayed(resolvedTrack);
-        fetchLyrics(resolvedTrack);
-
-        // Pre-populate background radio recommendations if queue has only 1 track
-        if (queueRef.current.length <= 1) {
-          DiscoveryService.getRadioTracks(
-            resolvedTrack.videoId || resolvedTrack.id,
-            resolvedTrack.title,
-            resolvedTrack.artist
-          ).then((recs) => {
-            if (recs.length > 0 && queueRef.current.length <= 1) {
-              const currentQ = queueRef.current;
-              const filtered = recs.filter((r) => !currentQ.some((e) => e.id === r.id));
-              const combined = [...currentQ, ...filtered];
-              setQueue(combined);
-              queueRef.current = combined;
-              originalQueueRef.current = combined;
-            }
-          }).catch(() => { });
-        }
-
-        if (audioUri) {
-          try {
-            // 4. Native expo-audio playback (320kbps CDN or local downloaded file)
-            activePlayerType.current = 'native';
-            setActiveVideoId('');
-
-            if (playerRef.current) {
-              try {
-                playerRef.current.pause();
-                playerRef.current.clearLockScreenControls();
-                playerRef.current.remove();
-                playerRef.current = null;
-              } catch { /* ignore */ }
-            }
-
-            const player = createAudioPlayer({ uri: audioUri }, { updateInterval: 500 });
-            playerRef.current = player;
-
-            player.addListener('playbackStatusUpdate', (status: any) => {
-              if (sessionId !== playSessionRef.current) return;
-
-              if (status.action === 'next' || status.userAction === 'next') {
-                handleNextTrack();
-                return;
-              }
-              if (status.action === 'prev' || status.userAction === 'prev') {
-                playPrevious();
-                return;
-              }
-
-              if (status.currentTime !== undefined && status.currentTime >= 0) {
-                setPositionMillis(Math.floor(status.currentTime * 1000));
-              }
-              if (status.duration !== undefined && status.duration > 0) {
-                setDurationMillis(Math.floor(status.duration * 1000));
-              }
-
-              if (status.playing) {
-                setIsPlaying(true);
-                setIsBuffering(false);
-              } else if (status.isBuffering) {
-                setIsBuffering(true);
-              }
-
-              if (status.didJustFinish) {
-                if (repeatModeRef.current === 'one') {
-                  player.seekTo(0);
-                  player.play();
-                } else {
-                  handleNextTrack();
-                }
-              }
-            });
-
-            player.play();
-            try {
-              player.setActiveForLockScreen(
-                true,
-                {
-                  title: resolvedTrack.title || 'Track',
-                  artist: resolvedTrack.artist || 'Artist',
-                  albumTitle: resolvedTrack.album || 'OpenTune',
-                  artworkUrl: resolvedTrack.highResThumbnail || resolvedTrack.thumbnail,
-                },
-                {
-                  showSeekBackward: true,
-                  showSeekForward: true,
-                }
-              );
-            } catch (lockScreenErr) {
-              console.warn('Lock screen registration warning:', lockScreenErr);
-            }
-          } catch (nativeErr) {
-            console.warn('Native player failed, falling back to YouTube engine:', nativeErr);
-            activePlayerType.current = 'youtube';
-            if (playerRef.current) {
-              try {
-                playerRef.current.pause();
-                playerRef.current.clearLockScreenControls();
-                playerRef.current.remove();
-                playerRef.current = null;
-              } catch { /* ignore */ }
-            }
-            const vid = resolvedTrack.videoId || resolvedTrack.id;
-            setActiveVideoId(vid);
-            setIsBuffering(true);
-          }
-        } else {
-          // 5. Fallback to YouTube engine for YouTube-exclusive songs (like "Pal Pal")
-          activePlayerType.current = 'youtube';
-          if (playerRef.current) {
-            try {
-              playerRef.current.pause();
-              playerRef.current.clearLockScreenControls();
-              playerRef.current.remove();
-              playerRef.current = null;
-            } catch { /* ignore */ }
-          }
-          const vid = resolvedTrack.videoId || resolvedTrack.id;
-          setActiveVideoId(vid);
-          setIsBuffering(true);
-        }
-      } catch (err) {
-        if (sessionId === playSessionRef.current) {
-          console.warn('Error playing track:', err);
-          setIsBuffering(false);
-          setIsPlaying(false);
+          await ytRef.current.seekTo(0, true);
+        } catch {
+          // ignore
         }
       }
-    },
-    [fetchLyrics, handleNextTrack]
-  );
+      setPositionMillis(0);
+      return;
+    }
+    const q = queueRef.current;
+    const idx = queueIndexRef.current;
+    if (idx > 0 && q.length > 0) {
+      await playTrack(q[idx - 1], q, idx - 1);
+    } else {
+      if (playerRef.current) {
+        await playerRef.current.seekTo(0);
+      }
+      if (activePlayerType.current === 'youtube' && ytRef.current) {
+        try {
+          await ytRef.current.seekTo(0, true);
+        } catch {
+          // ignore
+        }
+      }
+      setPositionMillis(0);
+    }
+  }, [playTrack]);
+
+  playPreviousRef.current = playPrevious;
 
   const onPlayerStateChange = useCallback(
     async (state: string) => {
@@ -421,7 +783,11 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setIsBuffering(false);
         if (repeatModeRef.current === 'one') {
           if (ytRef.current) {
-            try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ }
+            try {
+              await ytRef.current.seekTo(0, true);
+            } catch {
+              // ignore
+            }
           }
         } else {
           await handleNextTrack();
@@ -431,9 +797,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [handleNextTrack]
   );
 
-  const onPlayerReady = useCallback(() => {
-    // Keep buffering true until media reaches 'playing' state to prevent visible spinner jump
-  }, []);
+  const onPlayerReady = useCallback(() => {}, []);
 
   const pause = useCallback(async () => {
     isPlayingRef.current = false;
@@ -467,7 +831,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, [pause, resume]);
 
   const seekTo = useCallback(async (posMillis: number) => {
-    const seconds = Math.floor(posMillis / 1000);
+    const seconds = Math.max(0, posMillis / 1000);
     setPositionMillis(posMillis);
     if (playerRef.current) {
       await playerRef.current.seekTo(seconds);
@@ -475,7 +839,9 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (activePlayerType.current === 'youtube' && ytRef.current) {
       try {
         await ytRef.current.seekTo(seconds, true);
-      } catch { /* ignore */ }
+      } catch {
+        // ignore
+      }
     }
   }, []);
 
@@ -483,33 +849,6 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     await handleNextTrack();
   }, [handleNextTrack]);
-
-  const playPrevious = useCallback(async () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (positionMillisRef.current > 3000) {
-      if (playerRef.current) {
-        await playerRef.current.seekTo(0);
-      }
-      if (activePlayerType.current === 'youtube' && ytRef.current) {
-        try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ }
-      }
-      setPositionMillis(0);
-      return;
-    }
-    const q = queueRef.current;
-    const idx = queueIndexRef.current;
-    if (idx > 0 && q.length > 0) {
-      await playTrack(q[idx - 1], q, idx - 1);
-    } else {
-      if (playerRef.current) {
-        await playerRef.current.seekTo(0);
-      }
-      if (activePlayerType.current === 'youtube' && ytRef.current) {
-        try { await ytRef.current.seekTo(0, true); } catch { /* ignore */ }
-      }
-      setPositionMillis(0);
-    }
-  }, [playTrack]);
 
   const toggleShuffle = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -526,6 +865,7 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         queueRef.current = shuffled;
         setQueueIndex(0);
         queueIndexRef.current = 0;
+        prefetchUpcoming(shuffled, 0);
       } else {
         setQueue(originalQueueRef.current);
         queueRef.current = originalQueueRef.current;
@@ -533,10 +873,11 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         const resolvedIdx = currIdx >= 0 ? currIdx : 0;
         setQueueIndex(resolvedIdx);
         queueIndexRef.current = resolvedIdx;
+        prefetchUpcoming(originalQueueRef.current, resolvedIdx);
       }
       return next;
     });
-  }, [currentTrack]);
+  }, [currentTrack, prefetchUpcoming]);
 
   const cycleRepeat = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -547,15 +888,19 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
   }, []);
 
-  const addToQueue = useCallback((track: Track) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setQueue((prev) => {
-      const next = [...prev, track];
-      queueRef.current = next;
-      originalQueueRef.current = next;
-      return next;
-    });
-  }, []);
+  const addToQueue = useCallback(
+    (track: Track) => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setQueue((prev) => {
+        const next = [...prev, track];
+        queueRef.current = next;
+        originalQueueRef.current = next;
+        prefetchUpcoming(next, queueIndexRef.current);
+        return next;
+      });
+    },
+    [prefetchUpcoming]
+  );
 
   const removeFromQueue = useCallback((index: number) => {
     setQueue((prev) => {
@@ -589,6 +934,9 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     isPlayingRef.current = false;
     setIsPlaying(false);
     setCurrentTrack(null);
+    setStreamInfo(null);
+    setStreamBadge('STREAM');
+    setPlaybackError(null);
     setQueue([]);
     queueRef.current = [];
     setQueueIndex(-1);
@@ -597,15 +945,58 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setDurationMillis(1);
     setLyrics(null);
     originalQueueRef.current = [];
-    if (playerRef.current) {
-      try {
-        playerRef.current.clearLockScreenControls();
-        playerRef.current.pause();
-        playerRef.current.remove();
-        playerRef.current = null;
-      } catch { /* ignore */ }
-    }
-  }, []);
+    destroyNativePlayer();
+  }, [destroyNativePlayer]);
+
+  const setAudioQuality = useCallback(
+    async (pref: AudioQualityPreference) => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      await BandwidthWatch.setPreference(pref);
+      // If a track is currently streaming online, seamlessly reload at new quality keeping position
+      const track = currentTrackRef.current;
+      if (track && !track.localAudioUri) {
+        const savedPos = Math.floor(positionMillisRef.current / 1000);
+        const vid = track.videoId || track.id;
+        const fresh = await StreamingService.getAudioStream(
+          track.title,
+          track.artist,
+          vid,
+          track.durationSec,
+          { bypassCache: true }
+        );
+        if (fresh?.url && currentTrackRef.current?.id === track.id) {
+          const sessionId = ++playSessionRef.current;
+          mountNativeStream(
+            sessionId,
+            track,
+            [
+              {
+                url: fresh.url,
+                source: fresh.source,
+                bitrate: fresh.bitrate,
+                codec: fresh.codec,
+                mimeType: fresh.mimeType,
+                headers: fresh.headers,
+                quality: fresh.quality,
+              },
+              ...(fresh.fallbacks || []),
+            ],
+            0,
+            savedPos,
+            false
+          );
+        }
+      }
+    },
+    [mountNativeStream]
+  );
+
+  const retryCurrentTrack = useCallback(async () => {
+    const track = currentTrackRef.current;
+    if (!track) return;
+    await StreamingService.forgetStream(track.videoId || track.id, track.title, track.artist);
+    await playTrack(track, queueRef.current, queueIndexRef.current);
+  }, [playTrack]);
 
   return (
     <AudioPlayerContext.Provider
@@ -621,6 +1012,13 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         repeatMode,
         lyrics,
         isLoadingLyrics,
+        streamInfo,
+        streamBadge,
+        audioQuality,
+        effectiveQuality,
+        playbackError,
+        sleepTimerMinutes,
+        sleepTimerEndsAt,
         playTrack,
         togglePlayPause,
         pause,
@@ -635,11 +1033,14 @@ export const AudioPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         clearQueue,
         stopTrack,
         fetchLyricsForCurrentTrack,
+        setAudioQuality,
+        retryCurrentTrack,
+        setSleepTimer,
       }}
     >
       {children}
 
-      {/* Embedded YouTube Engine for tracks not on Saavn CDN (e.g. YouTube-exclusive songs like "Pal Pal") */}
+      {/* Last-resort Embedded YouTube Engine if all native stream tiers fail */}
       {activeVideoId ? (
         <View style={styles.hiddenPlayer} pointerEvents="none">
           <YoutubePlayer

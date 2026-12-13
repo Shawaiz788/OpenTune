@@ -17,20 +17,20 @@
 
 ## 🌟 Overview
 
-**OpenTune** is a modern, full-featured music streaming and offline playback application designed to provide a premium, ad-free listening experience. Built from the ground up with **React Native (New Architecture)** and **Expo SDK 54**, it combines powerful catalog discovery, synced lyrics, custom playlists, 320kbps high-fidelity audio streaming, and true offline downloads in a modern Spotify-inspired glassmorphic UI.
+**OpenTune** is a modern, full-featured music streaming and offline playback application designed to provide a premium, ad-free listening experience. Built from the ground up with **React Native (New Architecture)** and **Expo SDK 54**, it combines resilient multi-tier audio streaming, adaptive bitrate control, synced lyrics, custom playlists, SponsorBlock non-music skipping, and true offline downloads in a sleek **Liquid Glass over Artwork** UI.
 
 ---
 
 ## ✨ Features
 
-### 🎧 Pure Native Audio Playback (`expo-audio`)
-- **100% Native Engine**: Powered entirely by native Android ExoPlayer and iOS AVPlayer through `expo-audio` with **zero WebViews**.
-- **True Background Playback**: Keeps playing seamlessly when you switch apps, return to the home screen, or lock your phone.
-- **Lock Screen & Notification Controller**: Full media notification controller on lock screen and notification shade with track metadata, artwork, play/pause, and seeking.
-- **Full Player & Mini Player**: Expandable full-screen player with album art, interactive seekbar, and persistent floating mini-player across all tabs.
-- **Queue Management**: Add to queue, remove tracks, clear queue, and toggle between **Shuffle**, **Repeat One**, and **Repeat All** modes.
-- **Continuous Radio Discovery**: When your queue ends, OpenTune automatically fetches related radio tracks so the music never stops.
-- **Haptic Feedback**: Tactile micro-vibrations for play/pause, skips, and playlist modifications using `expo-haptics`.
+### 🎧 Resilient Native Audio Streaming (`expo-audio`)
+- **Multi-Tier Direct Stream Resolver**: Resolves exact-match audio streams through an ordered no-PoToken InnerTube client fallback chain (`ANDROID_VR`, `VISIONOS`, `IOS`, `ANDROID`, Samsung `TVHTML5` with 403 warm-up probing, and Embedded), backed by verified 320kbps Saavn mirrors and public Piped/Invidious fallbacks.
+- **Zero-Interrupter Playback Engine**: Powered by native Android ExoPlayer and iOS AVPlayer (`expo-audio`) with a startup stall watchdog, 3-attempt position-preserving auto-recovery, 50-minute expiry-aware stream caching, and background next-track prefetching.
+- **Adaptive Quality (`BandwidthWatch`)**: Automatically monitors real load latency and stalls, stepping down quality smoothly on slow networks and recovering only after 4 consecutive fast tracks — plus manual **Auto / High / Medium / Low** selection right inside the player.
+- **SponsorBlock Integration**: Automatically skips `music_offtopic` non-music intros, outros, and skits once per playback.
+- **Liquid Glass Player & Floating Dock**: Full-bleed pre-blurred ambient artwork backdrop, living breathing album art with swipe-to-skip gestures, anti-bounce seek scrubber, swipeable floating glass mini-player, and floating glass capsule navigation dock.
+- **True Background Playback & Lock Screen Controls**: Full media notification controller with track metadata, artwork, play/pause, and next/previous track skipping.
+- **Queue & Endless Radio**: Full queue management, Shuffle, Repeat One/All, and automatic related-track radio queueing.
 
 ### 📥 100% Offline Music & Downloads
 - **Offline Song Downloads**: Save full-length audio tracks (`.mp3`/`.m4a`) and album artwork directly to your device storage.
@@ -145,6 +145,14 @@ spotify-app/
    ```
    Output APK will be located at:
    `android/app/build/outputs/apk/release/app-release.apk`
+
+---
+
+## 🙏 Credits & Acknowledgements
+
+- **[Square](https://github.com/Lelonio/Square)** by **[Lelonio](https://github.com/Lelonio)** (`GPL-3.0-or-later`): OpenTune's resilient streaming architecture (symbolic queue items, multi-client InnerTube fallback chain, `TVHTML5` 403 warm-up probing, `BandwidthWatch` adaptive quality stepping, position-preserving 3-attempt error recovery, next-track prefetching, edit-type matching guard, thumbnail upscaling, and SponsorBlock `music_offtopic` skipping) and its **Liquid Glass over Artwork** UI design direction (obsidian canvas, frosted glass pills, floating navigation dock, ambient blurred artwork backdrop, breathing album cover, swipe-to-skip gestures, and anti-bounce scrubbing) were heavily inspired by Square. All code in OpenTune is an independent clean-room TypeScript / React Native implementation.
+- **[Metrolist](https://github.com/mostafaalagamy/Metrolist)** for documenting modern InnerTube client specifications and fallback orders.
+- **[LRCLIB](https://lrclib.net)** & **[SponsorBlock](https://sponsor.ajay.app)** for open, community-driven lyrics and segment APIs.
 
 ---
 

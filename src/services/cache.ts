@@ -2,6 +2,9 @@
  * High-Performance Two-Tier Cache Service
  * Layer 1: Synchronous 0ms in-memory LRU cache
  * Layer 2: Persistent AsyncStorage for cross-session longevity
+ *
+ * Stream URLs use a 50-minute TTL (safely below YouTube CDN expiry) and support
+ * immediate invalidation on playback error, inspired by Square's stream cache.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StreamInfo } from './streaming';
@@ -13,13 +16,13 @@ interface CacheEntry<T> {
 
 const STORAGE_PREFIX = '@opentune_cache_';
 const DEFAULT_TTL = 1000 * 60 * 60 * 24; // 24 hours default TTL
+const STREAM_TTL_MS = 1000 * 60 * 50; // 50 minutes (safely under ~1-6h CDN expiry)
 
 class CacheService {
   private memCache: Map<string, CacheEntry<any>> = new Map();
   private maxMemEntries = 200;
 
   constructor() {
-    // Periodically prune expired memory entries
     setInterval(() => this.pruneMemory(), 1000 * 60 * 10);
   }
 
@@ -60,7 +63,6 @@ class CacheService {
         AsyncStorage.removeItem(STORAGE_PREFIX + key).catch(() => {});
         return null;
       }
-      // Populate memory cache for future 0ms reads
       this.memCache.set(key, entry);
       return entry.value;
     } catch {
@@ -77,7 +79,6 @@ class CacheService {
       expiresAt: Date.now() + ttlMs,
     };
 
-    // Ensure memory cache size bounded
     if (this.memCache.size >= this.maxMemEntries) {
       const firstKey = this.memCache.keys().next().value;
       if (firstKey) this.memCache.delete(firstKey);
@@ -91,23 +92,51 @@ class CacheService {
     }
   }
 
+  async remove(key: string): Promise<void> {
+    this.memCache.delete(key);
+    try {
+      await AsyncStorage.removeItem(STORAGE_PREFIX + key);
+    } catch {
+      // Ignore
+    }
+  }
+
   /**
-   * Audio Stream Cache Helpers
+   * Audio Stream Cache Helpers (50-min TTL, immediately invalidatable)
    */
   getStreamSync(id: string): StreamInfo | null {
     if (!id) return null;
-    return this.getSync<StreamInfo>(`stream_${id}`);
+    const entry = this.getSync<StreamInfo>(`stream_${id}`);
+    if (entry?.expiresAt && entry.expiresAt <= Date.now()) {
+      this.memCache.delete(`stream_${id}`);
+      return null;
+    }
+    return entry;
   }
 
   async getStream(id: string): Promise<StreamInfo | null> {
     if (!id) return null;
-    return this.get<StreamInfo>(`stream_${id}`);
+    const entry = await this.get<StreamInfo>(`stream_${id}`);
+    if (entry?.expiresAt && entry.expiresAt <= Date.now()) {
+      await this.remove(`stream_${id}`);
+      return null;
+    }
+    return entry;
   }
 
-  async setStream(id: string, stream: StreamInfo): Promise<void> {
+  async setStream(id: string, stream: StreamInfo, ttlMs?: number): Promise<void> {
     if (!id || !stream) return;
-    // Cache stream URLs for 24 hours
-    await this.set(`stream_${id}`, stream, 1000 * 60 * 60 * 24);
+    const effectiveTtl = ttlMs ?? STREAM_TTL_MS;
+    const enriched: StreamInfo = {
+      ...stream,
+      expiresAt: stream.expiresAt ?? Date.now() + effectiveTtl,
+    };
+    await this.set(`stream_${id}`, enriched, effectiveTtl);
+  }
+
+  async removeStream(id: string): Promise<void> {
+    if (!id) return;
+    await this.remove(`stream_${id}`);
   }
 
   /**

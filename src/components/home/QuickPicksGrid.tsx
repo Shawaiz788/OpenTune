@@ -1,19 +1,14 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Image,
-  Dimensions,
-} from 'react-native';
+import { View, Text, StyleSheet, Dimensions } from 'react-native';
+import { Image } from 'expo-image';
 import { Play, Pause, Music2 } from 'lucide-react-native';
-import Colors from '../../constants/Colors';
 import { Track } from '../../types/music';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
+import { usePreferences } from '../../context/PreferencesContext';
+import { ScalePressable } from '../common/ScalePressable';
 
 const { width } = Dimensions.get('window');
-const CARD_WIDTH = (width - 40) / 2;
+const CARD_WIDTH = (width - 50) / 2;
 
 interface QuickPicksGridProps {
   tracks: Track[];
@@ -21,16 +16,20 @@ interface QuickPicksGridProps {
 
 export const QuickPicksGrid: React.FC<QuickPicksGridProps> = ({ tracks }) => {
   const { currentTrack, isPlaying, playTrack, togglePlayPause } = useAudioPlayer();
+  const { theme, prefs } = usePreferences();
 
   if (!tracks || tracks.length === 0) return null;
 
   const displayTracks = tracks.slice(0, 6);
+  const cardHeight = prefs.compactMode ? 52 : 58;
 
   return (
     <View style={styles.container}>
       <View style={styles.grid}>
         {displayTracks.map((track, idx) => {
-          const isCurrent = currentTrack?.id === track.id || (track.videoId && currentTrack?.videoId === track.videoId);
+          const isCurrent =
+            currentTrack?.id === track.id ||
+            (Boolean(track.videoId) && currentTrack?.videoId === track.videoId);
 
           const handlePress = () => {
             if (isCurrent) {
@@ -41,37 +40,80 @@ export const QuickPicksGrid: React.FC<QuickPicksGridProps> = ({ tracks }) => {
           };
 
           return (
-            <TouchableOpacity
+            <ScalePressable
               key={`${track.id}_${idx}`}
-              style={[styles.card, isCurrent && styles.activeCard]}
+              style={[
+                styles.card,
+                {
+                  height: cardHeight,
+                  borderRadius: theme.tileRadius,
+                  backgroundColor: isCurrent ? theme.accentSoft : theme.cardSurface,
+                  borderColor: isCurrent ? theme.accentBorder : theme.border,
+                },
+              ]}
               onPress={handlePress}
-              activeOpacity={0.7}
+              scaleTo={0.96}
             >
               {track.thumbnail ? (
                 <Image
                   source={{ uri: track.thumbnail }}
-                  style={styles.thumbnail}
+                  style={{
+                    width: cardHeight,
+                    height: cardHeight,
+                    backgroundColor: theme.surfaceRaised,
+                  }}
+                  contentFit="cover"
+                  transition={200}
+                  cachePolicy="memory-disk"
                 />
               ) : (
-                <View style={[styles.thumbnail, styles.placeholder]}>
-                  <Music2 size={16} color={Colors.textSecondary} />
+                <View
+                  style={[
+                    styles.placeholder,
+                    {
+                      width: cardHeight,
+                      height: cardHeight,
+                      backgroundColor: theme.surfaceRaised,
+                    },
+                  ]}
+                >
+                  <Music2 size={16} color={theme.textSubdued} />
                 </View>
               )}
 
-              <Text style={styles.title} numberOfLines={2}>
-                {track.title}
-              </Text>
+              <View style={styles.textWrap}>
+                <Text
+                  style={[
+                    styles.title,
+                    { color: isCurrent ? theme.accent : theme.text },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {track.title}
+                </Text>
+                <Text
+                  style={[styles.artist, { color: theme.textSecondary }]}
+                  numberOfLines={1}
+                >
+                  {track.artist || 'Artist'}
+                </Text>
+              </View>
 
               {isCurrent && (
-                <View style={styles.playBadge}>
+                <View style={[styles.playBadge, { backgroundColor: theme.accent }]}>
                   {isPlaying ? (
-                    <Pause size={12} color="#000000" fill="#000000" />
+                    <Pause size={10} color={theme.onAccent} fill={theme.onAccent} />
                   ) : (
-                    <Play size={12} color="#000000" fill="#000000" />
+                    <Play
+                      size={10}
+                      color={theme.onAccent}
+                      fill={theme.onAccent}
+                      style={{ marginLeft: 1 }}
+                    />
                   )}
                 </View>
               )}
-            </TouchableOpacity>
+            </ScalePressable>
           );
         })}
       </View>
@@ -81,52 +123,46 @@ export const QuickPicksGrid: React.FC<QuickPicksGridProps> = ({ tracks }) => {
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 16,
-    marginBottom: 24,
+    paddingHorizontal: 20,
+    marginBottom: 26,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 8,
+    rowGap: 10,
   },
   card: {
     width: CARD_WIDTH,
-    height: 54,
-    backgroundColor: Colors.backgroundElevated,
-    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     overflow: 'hidden',
-    position: 'relative',
-  },
-  activeCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-  },
-  thumbnail: {
-    width: 54,
-    height: 54,
-    backgroundColor: Colors.cardHover,
+    paddingRight: 8,
   },
   placeholder: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: {
+  textWrap: {
     flex: 1,
-    color: Colors.text,
+    paddingHorizontal: 10,
+  },
+  title: {
     fontSize: 13,
-    fontWeight: '700',
-    paddingHorizontal: 8,
-    lineHeight: 16,
+    fontWeight: '600',
+    letterSpacing: -0.15,
+    marginBottom: 1.5,
+  },
+  artist: {
+    fontSize: 11,
+    fontWeight: '400',
   },
   playBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: Colors.primary,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 8,
   },
 });

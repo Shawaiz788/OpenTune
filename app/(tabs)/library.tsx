@@ -5,173 +5,302 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  Image,
+  Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { Plus, Heart, Search, ListMusic, User, Music2, ArrowDownToLine, Download } from 'lucide-react-native';
-import Colors from '../../src/constants/Colors';
+import {
+  Plus,
+  Heart,
+  ListMusic,
+  ArrowDownToLine,
+  ChevronRight,
+  LayoutGrid,
+  List,
+} from 'lucide-react-native';
+import { usePreferences } from '../../src/context/PreferencesContext';
 import { useLibrary } from '../../src/context/LibraryContext';
-import { useAudioPlayer } from '../../src/context/AudioPlayerContext';
 import { useDownload } from '../../src/context/DownloadContext';
 import { CreatePlaylistModal } from '../../src/components/library/CreatePlaylistModal';
 import { TrackRow } from '../../src/components/common/TrackRow';
+import { ScalePressable } from '../../src/components/common/ScalePressable';
+
+const { width } = Dimensions.get('window');
+const GRID_CARD_SIZE = (width - 54) / 2;
 
 type LibraryFilter = 'all' | 'playlists' | 'downloads' | 'recent';
 
 export default function LibraryScreen() {
   const router = useRouter();
+  const { prefs, theme, updatePref } = usePreferences();
   const { likedTracks, customPlaylists, recentlyPlayed } = useLibrary();
   const { downloadedTracks } = useDownload();
-  const { playTrack } = useAudioPlayer();
 
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
 
-  const handleOpenLikedSongs = () => {
-    router.push('/playlist/liked' as any);
-  };
+  const isGrid = prefs.libraryViewMode === 'grid';
+
+  const pills: { id: LibraryFilter; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'playlists', label: 'Playlists' },
+    { id: 'downloads', label: `Offline (${downloadedTracks.length})` },
+    { id: 'recent', label: 'History' },
+  ];
+
+  const totalCollections = customPlaylists.length + 1;
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Top Header */}
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: theme.background }]}
+      edges={['top']}
+    >
       <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <View style={styles.avatar}>
-            <User size={18} color="#000000" />
-          </View>
-          <Text style={styles.headerTitle}>Your Library</Text>
+        <View>
+          <Text style={[styles.eyebrow, { color: theme.textSubdued }]}>
+            {totalCollections} PLAYLIST{totalCollections === 1 ? '' : 'S'} · {likedTracks.length}{' '}
+            LIKED
+          </Text>
+          <Text style={[styles.headerTitle, { color: theme.text }]}>Library</Text>
         </View>
 
-        <View style={styles.headerRight}>
+        <View style={styles.headerActions}>
           <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => setShowCreateModal(true)}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            style={[
+              styles.iconBtn,
+              { backgroundColor: theme.cardSurface, borderColor: theme.border },
+            ]}
+            onPress={() => updatePref('libraryViewMode', isGrid ? 'list' : 'grid')}
+            activeOpacity={0.75}
           >
-            <Plus size={26} color={Colors.text} />
+            {isGrid ? (
+              <List size={19} color={theme.text} />
+            ) : (
+              <LayoutGrid size={19} color={theme.text} />
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.iconBtn,
+              { backgroundColor: theme.cardSurface, borderColor: theme.border },
+            ]}
+            onPress={() => setShowCreateModal(true)}
+            activeOpacity={0.75}
+          >
+            <Plus size={20} color={theme.text} />
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Filter Pills */}
-      <View style={styles.pillsRow}>
-        <TouchableOpacity
-          style={[styles.pill, filter === 'all' && styles.activePill]}
-          onPress={() => setFilter('all')}
-        >
-          <Text style={[styles.pillText, filter === 'all' && styles.activePillText]}>
-            All
-          </Text>
-        </TouchableOpacity>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.pillsScroll}
+        contentContainerStyle={styles.pillsRow}
+      >
+        {pills.map((p) => {
+          const active = filter === p.id;
+          return (
+            <TouchableOpacity
+              key={p.id}
+              style={[
+                styles.pill,
+                {
+                  backgroundColor: active ? theme.chipActiveBg : theme.chipBg,
+                  borderColor: active ? theme.chipActiveBg : theme.border,
+                },
+              ]}
+              onPress={() => setFilter(p.id)}
+              activeOpacity={0.75}
+            >
+              <Text
+                style={[
+                  styles.pillText,
+                  { color: active ? theme.chipActiveText : theme.textSecondary },
+                  active && { fontWeight: '700' },
+                ]}
+              >
+                {p.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
 
-        <TouchableOpacity
-          style={[styles.pill, filter === 'playlists' && styles.activePill]}
-          onPress={() => setFilter('playlists')}
-        >
-          <Text
-            style={[
-              styles.pillText,
-              filter === 'playlists' && styles.activePillText,
-            ]}
-          >
-            Playlists
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.pill, filter === 'downloads' && styles.activePill]}
-          onPress={() => setFilter('downloads')}
-        >
-          <Text
-            style={[
-              styles.pillText,
-              filter === 'downloads' && styles.activePillText,
-            ]}
-          >
-            Downloaded ({downloadedTracks.length})
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.pill, filter === 'recent' && styles.activePill]}
-          onPress={() => setFilter('recent')}
-        >
-          <Text
-            style={[
-              styles.pillText,
-              filter === 'recent' && styles.activePillText,
-            ]}
-          >
-            Recent History
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Library Content */}
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Pinned Liked Songs Card */}
-        {(filter === 'all' || filter === 'playlists') && (
-          <TouchableOpacity
-            style={styles.likedSongsCard}
-            onPress={handleOpenLikedSongs}
-            activeOpacity={0.8}
-          >
-            <LinearGradient
-              colors={['#450af5', '#8e8ee5']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.likedGradient}
+        {(filter === 'all' || filter === 'playlists') && isGrid ? (
+          <View style={styles.collectionGrid}>
+            <ScalePressable
+              style={[styles.gridItem, { width: GRID_CARD_SIZE }]}
+              onPress={() => router.push('/playlist/liked' as any)}
+              scaleTo={0.96}
             >
-              <Heart size={28} color="#FFFFFF" fill="#FFFFFF" />
-            </LinearGradient>
-
-            <View style={styles.likedInfo}>
-              <Text style={styles.likedTitle}>Liked Songs</Text>
-              <Text style={styles.likedCount}>
-                Playlist • {likedTracks.length} song{likedTracks.length === 1 ? '' : 's'}
+              <LinearGradient
+                colors={['#E11D48', '#FB7185']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[
+                  styles.gridArt,
+                  { width: GRID_CARD_SIZE, height: GRID_CARD_SIZE, borderRadius: theme.cardRadius },
+                ]}
+              >
+                <Heart size={42} color="#FFFFFF" fill="#FFFFFF" />
+              </LinearGradient>
+              <Text style={[styles.gridTitle, { color: theme.text }]} numberOfLines={1}>
+                Liked Songs
               </Text>
-            </View>
-          </TouchableOpacity>
-        )}
+              <Text style={[styles.gridMeta, { color: theme.textSecondary }]}>
+                {likedTracks.length} track{likedTracks.length === 1 ? '' : 's'}
+              </Text>
+            </ScalePressable>
 
-        {/* Custom Playlists */}
-        {(filter === 'all' || filter === 'playlists') &&
-          customPlaylists.map((pl, idx) => (
-            <TouchableOpacity
-              key={`${pl.id}_${idx}`}
-              style={styles.playlistRow}
-              onPress={() => router.push(`/playlist/${pl.id}` as any)}
-              activeOpacity={0.7}
+            <ScalePressable
+              style={[styles.gridItem, { width: GRID_CARD_SIZE }]}
+              onPress={() => setFilter('downloads')}
+              scaleTo={0.96}
             >
-              <View style={styles.playlistIconBox}>
-                {pl.thumbnail ? (
-                  <Image source={{ uri: pl.thumbnail }} style={styles.playlistImage} />
-                ) : (
-                  <ListMusic size={26} color={Colors.textSecondary} />
-                )}
-              </View>
+              <LinearGradient
+                colors={['#0F766E', '#14B8A6']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[
+                  styles.gridArt,
+                  { width: GRID_CARD_SIZE, height: GRID_CARD_SIZE, borderRadius: theme.cardRadius },
+                ]}
+              >
+                <ArrowDownToLine size={38} color="#FFFFFF" />
+              </LinearGradient>
+              <Text style={[styles.gridTitle, { color: theme.text }]} numberOfLines={1}>
+                Offline Downloads
+              </Text>
+              <Text style={[styles.gridMeta, { color: theme.textSecondary }]}>
+                {downloadedTracks.length} saved
+              </Text>
+            </ScalePressable>
 
-              <View style={styles.playlistInfo}>
-                <Text style={styles.playlistTitle} numberOfLines={1}>
+            {customPlaylists.map((pl, idx) => (
+              <ScalePressable
+                key={`${pl.id}_${idx}`}
+                style={[styles.gridItem, { width: GRID_CARD_SIZE }]}
+                onPress={() => router.push(`/playlist/${pl.id}` as any)}
+                scaleTo={0.96}
+              >
+                <View
+                  style={[
+                    styles.gridArt,
+                    {
+                      width: GRID_CARD_SIZE,
+                      height: GRID_CARD_SIZE,
+                      borderRadius: theme.cardRadius,
+                      backgroundColor: theme.cardSurface,
+                      borderWidth: StyleSheet.hairlineWidth,
+                      borderColor: theme.border,
+                      overflow: 'hidden',
+                    },
+                  ]}
+                >
+                  {pl.thumbnail ? (
+                    <Image
+                      source={{ uri: pl.thumbnail }}
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                    />
+                  ) : (
+                    <ListMusic size={34} color={theme.textSubdued} />
+                  )}
+                </View>
+                <Text style={[styles.gridTitle, { color: theme.text }]} numberOfLines={1}>
                   {pl.title}
                 </Text>
-                <Text style={styles.playlistMeta}>
-                  Playlist • {pl.trackCount || 0} tracks
+                <Text style={[styles.gridMeta, { color: theme.textSecondary }]}>
+                  {pl.trackCount || 0} tracks
+                </Text>
+              </ScalePressable>
+            ))}
+          </View>
+        ) : null}
+
+        {(filter === 'all' || filter === 'playlists') && !isGrid && (
+          <>
+            <ScalePressable
+              style={[
+                styles.heroCard,
+                { backgroundColor: theme.cardSurface, borderColor: theme.border },
+              ]}
+              onPress={() => router.push('/playlist/liked' as any)}
+              scaleTo={0.98}
+            >
+              <LinearGradient
+                colors={['#E11D48', '#FB7185']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[styles.likedGradient, { borderRadius: theme.tileRadius }]}
+              >
+                <Heart size={24} color="#FFFFFF" fill="#FFFFFF" />
+              </LinearGradient>
+
+              <View style={styles.heroInfo}>
+                <Text style={[styles.heroTitle, { color: theme.text }]}>Liked Songs</Text>
+                <Text style={[styles.heroMeta, { color: theme.textSecondary }]}>
+                  {likedTracks.length} track{likedTracks.length === 1 ? '' : 's'}
                 </Text>
               </View>
-            </TouchableOpacity>
-          ))}
+              <ChevronRight size={18} color={theme.textSubdued} />
+            </ScalePressable>
 
-        {/* Downloaded Section */}
+            {customPlaylists.map((pl, idx) => (
+              <ScalePressable
+                key={`${pl.id}_${idx}`}
+                style={[
+                  styles.playlistRow,
+                  { backgroundColor: theme.surfaceSubtle, borderColor: theme.divider },
+                ]}
+                onPress={() => router.push(`/playlist/${pl.id}` as any)}
+                scaleTo={0.98}
+              >
+                <View
+                  style={[
+                    styles.playlistIconBox,
+                    { backgroundColor: theme.surfaceRaised, borderRadius: theme.tileRadius },
+                  ]}
+                >
+                  {pl.thumbnail ? (
+                    <Image
+                      source={{ uri: pl.thumbnail }}
+                      style={styles.playlistImage}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                    />
+                  ) : (
+                    <ListMusic size={22} color={theme.textSubdued} />
+                  )}
+                </View>
+
+                <View style={styles.playlistInfo}>
+                  <Text style={[styles.playlistTitle, { color: theme.text }]} numberOfLines={1}>
+                    {pl.title}
+                  </Text>
+                  <Text style={[styles.playlistMeta, { color: theme.textSecondary }]}>
+                    Playlist · {pl.trackCount || 0} tracks
+                  </Text>
+                </View>
+                <ChevronRight size={17} color={theme.textSubdued} />
+              </ScalePressable>
+            ))}
+          </>
+        )}
+
         {filter === 'downloads' && (
-          <View style={styles.downloadedSection}>
-            <Text style={styles.recentSectionTitle}>Downloaded Music</Text>
+          <View style={styles.sectionBlock}>
+            <Text style={[styles.sectionHeading, { color: theme.text }]}>Saved on Device</Text>
             {downloadedTracks.map((track, idx) => (
               <TrackRow
                 key={`download_${track.id}_${idx}`}
@@ -181,21 +310,31 @@ export default function LibraryScreen() {
               />
             ))}
             {downloadedTracks.length === 0 && (
-              <View style={styles.emptyDownloadsContainer}>
-                <ArrowDownToLine size={48} color={Colors.textSecondary} style={{ marginBottom: 12 }} />
-                <Text style={styles.emptyTitle}>No downloaded music</Text>
-                <Text style={styles.emptySubtitle}>
-                  Tap the three dots (•••) on any song or use the download button to listen offline.
+              <View
+                style={[
+                  styles.emptyCard,
+                  { backgroundColor: theme.cardSurface, borderColor: theme.border },
+                ]}
+              >
+                <ArrowDownToLine
+                  size={34}
+                  color={theme.accent}
+                  style={{ marginBottom: 12 }}
+                />
+                <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                  No offline tracks yet
+                </Text>
+                <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
+                  Tap the download button in the player or track menu to save music locally.
                 </Text>
               </View>
             )}
           </View>
         )}
 
-        {/* Recently Played History */}
         {(filter === 'all' || filter === 'recent') && recentlyPlayed.length > 0 && (
-          <View style={styles.recentSection}>
-            <Text style={styles.recentSectionTitle}>Recently Played</Text>
+          <View style={styles.sectionBlock}>
+            <Text style={[styles.sectionHeading, { color: theme.text }]}>Recently Played</Text>
             {recentlyPlayed.map((track, idx) => (
               <TrackRow
                 key={`${track.id}_${idx}`}
@@ -206,27 +345,8 @@ export default function LibraryScreen() {
             ))}
           </View>
         )}
-
-        {likedTracks.length === 0 &&
-          customPlaylists.length === 0 &&
-          recentlyPlayed.length === 0 &&
-          downloadedTracks.length === 0 && (
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyTitle}>Your Library is empty</Text>
-              <Text style={styles.emptySubtitle}>
-                Like songs or create playlists to build your collection!
-              </Text>
-              <TouchableOpacity
-                style={styles.createFirstBtn}
-                onPress={() => setShowCreateModal(true)}
-              >
-                <Text style={styles.createFirstBtnText}>Create Playlist</Text>
-              </TouchableOpacity>
-            </View>
-          )}
       </ScrollView>
 
-      {/* Create Playlist Dialog Modal */}
       <CreatePlaylistModal
         visible={showCreateModal}
         onClose={() => setShowCreateModal(false)}
@@ -239,110 +359,137 @@ export default function LibraryScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingHorizontal: 22,
+    paddingTop: 16,
+    paddingBottom: 10,
   },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  avatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#35C759',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
+  eyebrow: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+    marginBottom: 4,
   },
   headerTitle: {
-    color: Colors.text,
-    fontSize: 24,
-    fontWeight: '800',
+    fontSize: 32,
+    fontWeight: '700',
+    letterSpacing: -1.1,
   },
-  headerRight: {
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
   },
   iconBtn: {
-    padding: 6,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillsScroll: {
+    flexGrow: 0,
+    marginBottom: 8,
   },
   pillsRow: {
     flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 6,
+    gap: 8,
   },
   pill: {
-    paddingVertical: 7,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    marginRight: 8,
-  },
-  activePill: {
-    backgroundColor: Colors.primary,
+    height: 34,
+    paddingHorizontal: 15,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pillText: {
-    color: Colors.text,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  activePillText: {
-    color: '#000000',
-    fontWeight: '700',
+    fontSize: 13.5,
+    fontWeight: '500',
   },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 130,
+    paddingBottom: 170,
   },
-  likedSongsCard: {
+  collectionGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    rowGap: 18,
+  },
+  gridItem: {
+    marginBottom: 2,
+  },
+  gridArt: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 9,
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+  },
+  gridTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+    marginBottom: 2,
+  },
+  gridMeta: {
+    fontSize: 12.5,
+  },
+  heroCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
-    marginBottom: 8,
+    marginHorizontal: 20,
+    marginBottom: 10,
+    padding: 10,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   likedGradient: {
-    width: 64,
-    height: 64,
-    borderRadius: 6,
+    width: 54,
+    height: 54,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  likedInfo: {
+  heroInfo: {
     flex: 1,
     marginLeft: 14,
   },
-  likedTitle: {
-    color: Colors.text,
+  heroTitle: {
     fontSize: 16,
     fontWeight: '700',
-    marginBottom: 4,
+    letterSpacing: -0.2,
+    marginBottom: 2,
   },
-  likedCount: {
-    color: Colors.textSecondary,
+  heroMeta: {
     fontSize: 13,
   },
   playlistRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
+    marginHorizontal: 20,
+    marginBottom: 8,
+    padding: 9,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   playlistIconBox: {
-    width: 64,
-    height: 64,
-    borderRadius: 6,
-    backgroundColor: Colors.backgroundElevated,
+    width: 52,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -353,60 +500,43 @@ const styles = StyleSheet.create({
   },
   playlistInfo: {
     flex: 1,
-    marginLeft: 14,
+    marginLeft: 13,
   },
   playlistTitle: {
-    color: Colors.text,
     fontSize: 15,
     fontWeight: '600',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   playlistMeta: {
-    color: Colors.textSecondary,
-    fontSize: 13,
+    fontSize: 12.5,
   },
-  recentSection: {
-    marginTop: 20,
+  sectionBlock: {
+    marginTop: 22,
   },
-  recentSectionTitle: {
-    color: Colors.text,
-    fontSize: 18,
-    fontWeight: '800',
-    marginBottom: 12,
+  sectionHeading: {
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    paddingHorizontal: 22,
+    marginBottom: 10,
   },
-  emptyContainer: {
-    paddingVertical: 80,
-    alignItems: 'center',
-  },
-  downloadedSection: {
-    marginTop: 12,
-  },
-  emptyDownloadsContainer: {
-    paddingVertical: 60,
-    alignItems: 'center',
+  emptyCard: {
+    marginHorizontal: 20,
+    marginTop: 18,
+    paddingVertical: 42,
     paddingHorizontal: 24,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
   },
   emptyTitle: {
-    color: Colors.text,
     fontSize: 18,
     fontWeight: '700',
     marginBottom: 6,
   },
   emptySubtitle: {
-    color: Colors.textSecondary,
-    fontSize: 14,
+    fontSize: 13.5,
     textAlign: 'center',
-    marginBottom: 20,
-  },
-  createFirstBtn: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 24,
-  },
-  createFirstBtnText: {
-    color: '#000000',
-    fontSize: 14,
-    fontWeight: '700',
+    lineHeight: 20,
   },
 });

@@ -11,17 +11,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft } from 'lucide-react-native';
-import Colors from '../../src/constants/Colors';
+import Colors, { Radii } from '../../src/constants/Colors';
 import { GENRE_CATEGORIES, GenreCategory } from '../../src/constants/Genres';
 import { TrackRow } from '../../src/components/common/TrackRow';
 import { MediaSection, MediaSectionItem } from '../../src/components/home/MediaSection';
 import { TrackOptionsSheet } from '../../src/components/common/TrackOptionsSheet';
 import { ytmusic } from '../../src/services/ytmusic';
+import { usePreferences } from '../../src/context/PreferencesContext';
 import { Track, Playlist } from '../../src/types/music';
 
 export default function GenreScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams();
+  const { theme } = usePreferences();
 
   const genre: GenreCategory | undefined = GENRE_CATEGORIES.find((g) => g.id === id);
 
@@ -77,53 +79,52 @@ export default function GenreScreen() {
   }));
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      {/* Navbar */}
-      <View style={styles.navBar}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <SafeAreaView style={styles.floatingNav} edges={['top']}>
         <TouchableOpacity
           onPress={() => router.back()}
           style={styles.navIconBtn}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <ChevronLeft size={28} color="#FFFFFF" />
+          <ChevronLeft size={24} color="#FFFFFF" />
         </TouchableOpacity>
-      </View>
+      </SafeAreaView>
 
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Genre Gradient Banner */}
         <LinearGradient
-          colors={genre.gradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0, y: 1 }}
+          colors={[genre.gradient[0], genre.gradient[1], theme.background]}
+          locations={[0, 0.55, 1]}
           style={styles.banner}
         >
+          <Text style={styles.eyebrow}>MOOD & GENRE</Text>
           <Text style={styles.bannerTitle}>{genre.title}</Text>
         </LinearGradient>
 
         {loading ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={Colors.primary} />
+            <ActivityIndicator size="large" color={Colors.primaryLight} />
           </View>
         ) : (
           <>
-            {/* Top Playlists in Genre */}
             {playlistItems.length > 0 && (
               <View style={styles.section}>
                 <MediaSection
                   title={`Popular ${genre.title} Playlists`}
+                  subtitle="Curated"
                   items={playlistItems}
                 />
               </View>
             )}
 
-            {/* Popular Tracks in Genre */}
             {tracks.length > 0 && (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Top {genre.title} Tracks</Text>
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                  Top {genre.title} Tracks
+                </Text>
                 {tracks.slice(0, 15).map((track, idx) => (
                   <TrackRow
                     key={`${track.id}_${idx}`}
@@ -140,13 +141,12 @@ export default function GenreScreen() {
         )}
       </ScrollView>
 
-      {/* Track Options Sheet */}
       <TrackOptionsSheet
         track={selectedTrackForOptions}
         visible={!!selectedTrackForOptions}
         onClose={() => setSelectedTrackForOptions(null)}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -155,19 +155,22 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
-  navBar: {
+  floatingNav: {
     position: 'absolute',
-    top: 40,
+    top: 0,
     left: 0,
     right: 0,
     zIndex: 10,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
+    paddingTop: 8,
   },
   navIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(10, 10, 12, 0.45)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.glassSpecular,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -175,22 +178,29 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 110,
+    paddingBottom: 120,
   },
   banner: {
-    height: 200,
+    height: 230,
     justifyContent: 'flex-end',
-    padding: 20,
+    paddingHorizontal: 20,
     paddingBottom: 24,
+  },
+  eyebrow: {
+    color: 'rgba(255, 255, 255, 0.78)',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.6,
+    marginBottom: 4,
   },
   bannerTitle: {
     color: '#FFFFFF',
-    fontSize: 36,
+    fontSize: 38,
     fontWeight: '900',
-    letterSpacing: -0.5,
+    letterSpacing: -1,
   },
   loadingContainer: {
-    paddingVertical: 60,
+    paddingVertical: 70,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -200,23 +210,24 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   backBtn: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 20,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 22,
     paddingVertical: 10,
-    borderRadius: 20,
+    borderRadius: Radii.pill,
   },
   backBtnText: {
-    color: '#000',
+    color: '#0A0A0C',
     fontWeight: '700',
   },
   section: {
-    marginTop: 20,
+    marginTop: 14,
   },
   sectionTitle: {
     color: Colors.text,
-    fontSize: 20,
+    fontSize: 21,
     fontWeight: '800',
-    paddingHorizontal: 16,
+    letterSpacing: -0.5,
+    paddingHorizontal: 18,
     marginBottom: 12,
   },
 });

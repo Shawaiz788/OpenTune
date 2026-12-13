@@ -4,16 +4,16 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  Image,
   TouchableOpacity,
   ActivityIndicator,
-  Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, MoreVertical, Check, Plus, Shuffle } from 'lucide-react-native';
-import Colors from '../../src/constants/Colors';
+import { ChevronLeft, Shuffle } from 'lucide-react-native';
+import Colors, { Radii } from '../../src/constants/Colors';
 import { PlayButton } from '../../src/components/common/PlayButton';
 import { TrackRow } from '../../src/components/common/TrackRow';
 import { MediaSection, MediaSectionItem } from '../../src/components/home/MediaSection';
@@ -21,14 +21,15 @@ import { TrackOptionsSheet } from '../../src/components/common/TrackOptionsSheet
 import { ytmusic } from '../../src/services/ytmusic';
 import { LastFMService } from '../../src/services/lastfm';
 import { useAudioPlayer } from '../../src/context/AudioPlayerContext';
-import { Artist, Track } from '../../src/types/music';
-
-const { width } = Dimensions.get('window');
+import { usePreferences } from '../../src/context/PreferencesContext';
+import { Track } from '../../src/types/music';
 
 export default function ArtistScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams();
-  const { playTrack, currentTrack, isPlaying, togglePlayPause, toggleShuffle } = useAudioPlayer();
+  const { theme } = usePreferences();
+  const { playTrack, currentTrack, isPlaying, togglePlayPause, toggleShuffle, shuffle } =
+    useAudioPlayer();
 
   const [isFollowing, setIsFollowing] = useState(false);
   const [selectedTrackForOptions, setSelectedTrackForOptions] = useState<Track | null>(null);
@@ -52,7 +53,7 @@ export default function ArtistScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.loadingContainer} edges={['top', 'bottom']}>
-        <ActivityIndicator size="large" color={Colors.primary} />
+        <ActivityIndicator size="large" color={Colors.primaryLight} />
       </SafeAreaView>
     );
   }
@@ -102,36 +103,44 @@ export default function ArtistScreen() {
   }));
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      {/* Back / Navigation Bar */}
-      <View style={styles.navBar}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <SafeAreaView style={styles.floatingNav} edges={['top']}>
         <TouchableOpacity
           onPress={() => router.back()}
           style={styles.navIconBtn}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <ChevronLeft size={28} color="#FFFFFF" />
+          <ChevronLeft size={24} color="#FFFFFF" />
         </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navIconBtn}>
-          <MoreVertical size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-      </View>
+      </SafeAreaView>
 
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Artist Header Image */}
+        {/* Full-bleed editorial hero portrait with seamless fade into #0A0A0C */}
         <View style={styles.headerImageContainer}>
           {artist.thumbnail ? (
-            <Image source={{ uri: artist.thumbnail }} style={styles.headerImage} />
+            <Image
+              source={{ uri: artist.thumbnail }}
+              style={styles.headerImage}
+              contentFit="cover"
+              transition={350}
+              cachePolicy="memory-disk"
+            />
           ) : (
             <View style={[styles.headerImage, styles.placeholderImage]} />
           )}
 
+          <LinearGradient
+            colors={['rgba(10, 10, 12, 0.15)', 'rgba(10, 10, 12, 0.45)', theme.background]}
+            locations={[0, 0.55, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+
           <View style={styles.headerOverlay}>
+            <Text style={[styles.eyebrow, { color: 'rgba(255,255,255,0.75)' }]}>ARTIST</Text>
             <Text style={styles.artistName}>{artist.name}</Text>
             {artist.subscribers && (
               <Text style={styles.listenersText}>{artist.subscribers}</Text>
@@ -139,37 +148,41 @@ export default function ArtistScreen() {
           </View>
         </View>
 
-        {/* Action Controls Row */}
+        {/* Action Row */}
         <View style={styles.actionRow}>
           <View style={styles.leftActions}>
             <TouchableOpacity
               style={[styles.followBtn, isFollowing && styles.followingBtn]}
               onPress={() => setIsFollowing(!isFollowing)}
+              activeOpacity={0.75}
             >
               <Text style={[styles.followText, isFollowing && styles.followingText]}>
                 {isFollowing ? 'Following' : 'Follow'}
               </Text>
             </TouchableOpacity>
-          </View>
 
-          <View style={styles.rightActions}>
-            <TouchableOpacity onPress={toggleShuffle} style={styles.shuffleBtn}>
-              <Shuffle size={24} color={Colors.primary} />
+            <TouchableOpacity
+              onPress={toggleShuffle}
+              style={[styles.shuffleCircle, shuffle && styles.shuffleActive]}
+            >
+              <Shuffle
+                size={18}
+                color={shuffle ? Colors.primaryLight : Colors.text}
+              />
             </TouchableOpacity>
-
-            <PlayButton
-              isPlaying={isPlayingArtist && isPlaying}
-              onPress={handlePlayAll}
-              size={56}
-              iconSize={26}
-            />
           </View>
+
+          <PlayButton
+            isPlaying={isPlayingArtist && isPlaying}
+            onPress={handlePlayAll}
+            size={56}
+            iconSize={24}
+          />
         </View>
 
-        {/* Popular Tracks Section */}
         {topSongs.length > 0 && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Popular</Text>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Popular Tracks</Text>
             {topSongs.slice(0, 10).map((track, idx) => (
               <TrackRow
                 key={`${track.id}_${idx}`}
@@ -183,17 +196,12 @@ export default function ArtistScreen() {
           </View>
         )}
 
-        {/* Albums Carousel */}
-        {albumItems.length > 0 && (
-          <MediaSection title="Albums" items={albumItems} />
-        )}
+        {albumItems.length > 0 && <MediaSection title="Albums" items={albumItems} />}
 
-        {/* Singles & EPs Carousel */}
         {singleItems.length > 0 && (
           <MediaSection title="Singles & EPs" items={singleItems} />
         )}
 
-        {/* About & Biography from Last.fm */}
         {(lastfmInfo?.bio || artist.description) && (
           <View style={styles.aboutSection}>
             <Text style={styles.sectionTitle}>About</Text>
@@ -215,13 +223,12 @@ export default function ArtistScreen() {
         )}
       </ScrollView>
 
-      {/* Track Options Sheet */}
       <TrackOptionsSheet
         track={selectedTrackForOptions}
         visible={!!selectedTrackForOptions}
         onClose={() => setSelectedTrackForOptions(null)}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -242,31 +249,31 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   backBtn: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 20,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 22,
     paddingVertical: 10,
-    borderRadius: 20,
+    borderRadius: Radii.pill,
   },
   backBtnText: {
-    color: '#000',
+    color: '#0A0A0C',
     fontWeight: '700',
   },
-  navBar: {
+  floatingNav: {
     position: 'absolute',
-    top: 40,
+    top: 0,
     left: 0,
     right: 0,
     zIndex: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
+    paddingTop: 8,
   },
   navIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(10, 10, 12, 0.56)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.glassSpecular,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -274,11 +281,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 110,
+    paddingBottom: 120,
   },
   headerImageContainer: {
     width: '100%',
-    height: 280,
+    height: 340,
     position: 'relative',
     backgroundColor: Colors.cardHover,
   },
@@ -291,22 +298,26 @@ const styles = StyleSheet.create({
   },
   headerOverlay: {
     position: 'absolute',
-    bottom: 16,
-    left: 16,
-    right: 16,
+    bottom: 18,
+    left: 20,
+    right: 20,
+  },
+  eyebrow: {
+    color: Colors.primaryLight,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.6,
+    marginBottom: 4,
   },
   artistName: {
     color: '#FFFFFF',
-    fontSize: 34,
+    fontSize: 38,
     fontWeight: '900',
-    letterSpacing: -0.5,
-    textShadowColor: 'rgba(0, 0, 0, 0.75)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 6,
+    letterSpacing: -1.1,
   },
   listenersText: {
-    color: 'rgba(255, 255, 255, 0.85)',
-    fontSize: 14,
+    color: Colors.textSecondary,
+    fontSize: 13.5,
     fontWeight: '600',
     marginTop: 4,
   },
@@ -314,57 +325,68 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
   },
   leftActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
   },
   followBtn: {
-    borderWidth: 1,
-    borderColor: Colors.textSecondary,
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 7,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.glassSpecular,
+    backgroundColor: Colors.glassSurface,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
   },
   followingBtn: {
-    borderColor: Colors.primary,
-    backgroundColor: 'rgba(29, 185, 84, 0.1)',
+    borderColor: Colors.primaryLight,
+    backgroundColor: Colors.primarySoft,
   },
   followText: {
     color: Colors.text,
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
   },
   followingText: {
-    color: Colors.primary,
+    color: Colors.primaryLight,
   },
-  rightActions: {
-    flexDirection: 'row',
+  shuffleCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.glassSurface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.glassBorder,
     alignItems: 'center',
-    gap: 16,
+    justifyContent: 'center',
   },
-  shuffleBtn: {
-    padding: 6,
+  shuffleActive: {
+    backgroundColor: Colors.primarySoft,
+    borderColor: Colors.primaryGlow,
   },
   section: {
     marginBottom: 28,
   },
   sectionTitle: {
     color: Colors.text,
-    fontSize: 20,
+    fontSize: 21,
     fontWeight: '800',
-    paddingHorizontal: 16,
+    letterSpacing: -0.5,
+    paddingHorizontal: 18,
     marginBottom: 12,
   },
   aboutSection: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     marginBottom: 28,
   },
   aboutCard: {
-    backgroundColor: Colors.backgroundElevated,
-    borderRadius: 12,
+    backgroundColor: Colors.glassSurface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.glassBorder,
+    borderRadius: 20,
     padding: 18,
   },
   aboutBio: {
@@ -380,12 +402,14 @@ const styles = StyleSheet.create({
   },
   statNumber: {
     color: Colors.text,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
+    letterSpacing: -0.4,
   },
   statLabel: {
     color: Colors.textSubdued,
     fontSize: 12,
     marginTop: 2,
+    fontWeight: '600',
   },
 });

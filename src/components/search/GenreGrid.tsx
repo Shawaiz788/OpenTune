@@ -1,15 +1,11 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-} from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { Disc3 } from 'lucide-react-native';
-import Colors from '../../constants/Colors';
 import { GENRE_CATEGORIES, GenreCategory } from '../../constants/Genres';
+import { usePreferences } from '../../context/PreferencesContext';
+import { ScalePressable } from '../common/ScalePressable';
 
 interface GenreGridProps {
   onSelectGenre?: (genre: GenreCategory) => void;
@@ -17,6 +13,7 @@ interface GenreGridProps {
 
 export const GenreGrid: React.FC<GenreGridProps> = ({ onSelectGenre }) => {
   const router = useRouter();
+  const { theme } = usePreferences();
 
   const handlePress = (genre: GenreCategory) => {
     if (onSelectGenre) {
@@ -28,14 +25,15 @@ export const GenreGrid: React.FC<GenreGridProps> = ({ onSelectGenre }) => {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.sectionHeader}>Browse all</Text>
+      <Text style={[styles.eyebrow, { color: theme.textSubdued }]}>DISCOVER</Text>
+      <Text style={[styles.sectionHeader, { color: theme.text }]}>Moods & Genres</Text>
       <View style={styles.grid}>
         {GENRE_CATEGORIES.map((genre) => (
-          <TouchableOpacity
+          <ScalePressable
             key={genre.id}
-            style={styles.cardWrapper}
+            style={[styles.cardWrapper, { borderRadius: theme.cardRadius }]}
             onPress={() => handlePress(genre)}
-            activeOpacity={0.85}
+            scaleTo={0.96}
           >
             <LinearGradient
               colors={genre.gradient}
@@ -46,12 +44,11 @@ export const GenreGrid: React.FC<GenreGridProps> = ({ onSelectGenre }) => {
               <Text style={styles.title} numberOfLines={2}>
                 {genre.title}
               </Text>
-              <View style={styles.decorativeCircle} />
               <View style={styles.decorativeIconBox}>
                 <Disc3 size={42} color="rgba(255, 255, 255, 0.22)" />
               </View>
             </LinearGradient>
-          </TouchableOpacity>
+          </ScalePressable>
         ))}
       </View>
     </View>
@@ -60,15 +57,21 @@ export const GenreGrid: React.FC<GenreGridProps> = ({ onSelectGenre }) => {
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 10,
     paddingBottom: 40,
   },
+  eyebrow: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+    marginBottom: 3,
+  },
   sectionHeader: {
-    color: Colors.text,
-    fontSize: 18,
-    fontWeight: '800',
-    marginBottom: 16,
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    marginBottom: 14,
   },
   grid: {
     flexDirection: 'row',
@@ -78,18 +81,17 @@ const styles = StyleSheet.create({
   },
   cardWrapper: {
     width: '48.2%',
-    height: 100,
-    borderRadius: 8,
+    height: 98,
     overflow: 'hidden',
-    elevation: 3,
+    elevation: 4,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.24,
+    shadowRadius: 8,
   },
   card: {
     flex: 1,
-    padding: 12,
+    padding: 14,
     justifyContent: 'space-between',
     position: 'relative',
     overflow: 'hidden',
@@ -97,27 +99,16 @@ const styles = StyleSheet.create({
   title: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '800',
-    maxWidth: '75%',
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    maxWidth: '78%',
     lineHeight: 20,
     zIndex: 2,
-  },
-  decorativeCircle: {
-    position: 'absolute',
-    bottom: -15,
-    right: -15,
-    width: 65,
-    height: 65,
-    borderRadius: 33,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    transform: [{ rotate: '-15deg' }],
   },
   decorativeIconBox: {
     position: 'absolute',
     bottom: -8,
     right: -6,
     transform: [{ rotate: '18deg' }],
-    opacity: 0.9,
   },
 });
-

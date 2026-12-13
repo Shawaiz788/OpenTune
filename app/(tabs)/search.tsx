@@ -7,14 +7,13 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  FlatList,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Search, X, Music2 } from 'lucide-react-native';
-import Colors from '../../src/constants/Colors';
+import { Search, X } from 'lucide-react-native';
+import { usePreferences } from '../../src/context/PreferencesContext';
 import { TrackRow } from '../../src/components/common/TrackRow';
 import { MediaSection, MediaSectionItem } from '../../src/components/home/MediaSection';
 import { GenreGrid } from '../../src/components/search/GenreGrid';
@@ -22,7 +21,6 @@ import { TrackOptionsSheet } from '../../src/components/common/TrackOptionsSheet
 import { ytmusic } from '../../src/services/ytmusic';
 import { YouTubeSearchService } from '../../src/services/youtube-search';
 import { useDebounce } from '../../src/hooks/useDebounce';
-import { useAudioPlayer } from '../../src/context/AudioPlayerContext';
 import { Track, Artist, Album, Playlist } from '../../src/types/music';
 
 type SearchFilter = 'all' | 'songs' | 'artists' | 'albums' | 'playlists';
@@ -30,7 +28,7 @@ type SearchFilter = 'all' | 'songs' | 'artists' | 'albums' | 'playlists';
 export default function SearchScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const { playTrack } = useAudioPlayer();
+  const { theme } = usePreferences();
 
   const [query, setQuery] = useState((params.initialQuery as string) || '');
   const [filter, setFilter] = useState<SearchFilter>('all');
@@ -39,15 +37,13 @@ export default function SearchScreen() {
   const [loading, setLoading] = useState(false);
   const [selectedTrackForOptions, setSelectedTrackForOptions] = useState<Track | null>(null);
 
-  // Search Results
   const [songs, setSongs] = useState<Track[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
 
-  const debouncedQuery = useDebounce(query, 350);
+  const debouncedQuery = useDebounce(query, 320);
 
-  // Fetch live suggestions
   useEffect(() => {
     async function fetchLiveSuggestions() {
       if (!query.trim() || query.length < 2) {
@@ -58,7 +54,7 @@ export default function SearchScreen() {
         const list = await ytmusic.getSearchSuggestions(query);
         if (list.length > 0) {
           setSuggestions(list.slice(0, 6));
-        } else {
+        } else if (Platform.OS !== 'web') {
           const ytList = await YouTubeSearchService.getSuggestions(query);
           setSuggestions(ytList.slice(0, 6));
         }
@@ -69,7 +65,6 @@ export default function SearchScreen() {
     fetchLiveSuggestions();
   }, [query]);
 
-  // Perform Search
   const executeSearch = useCallback(async (searchQuery: string, searchFilter: SearchFilter) => {
     if (!searchQuery.trim()) return;
     setLoading(true);
@@ -79,14 +74,18 @@ export default function SearchScreen() {
     try {
       if (searchFilter === 'all') {
         const [songsRes, artistsRes, albumsRes, playlistsRes] = await Promise.all([
-          ytmusic.search(searchQuery, 'songs'),
-          ytmusic.search(searchQuery, 'artists'),
-          ytmusic.search(searchQuery, 'albums'),
-          ytmusic.search(searchQuery, 'playlists'),
+          ytmusic.search(searchQuery, 'songs').catch(() => ({ results: [] })),
+          ytmusic.search(searchQuery, 'artists').catch(() => ({ results: [] })),
+          ytmusic.search(searchQuery, 'albums').catch(() => ({ results: [] })),
+          ytmusic.search(searchQuery, 'playlists').catch(() => ({ results: [] })),
         ]);
 
-        setSongs((songsRes.results || []).filter((r: any) => r.title && (r.id || r.videoId)) as Track[]);
-        setArtists((artistsRes.results || []).filter((r: any) => r.name || r.title) as Artist[]);
+        setSongs(
+          (songsRes.results || []).filter((r: any) => r.title && (r.id || r.videoId)) as Track[]
+        );
+        setArtists(
+          (artistsRes.results || []).filter((r: any) => r.name || r.title) as Artist[]
+        );
         setAlbums((albumsRes.results || []).filter((r: any) => r.title) as Album[]);
         setPlaylists((playlistsRes.results || []).filter((r: any) => r.title) as Playlist[]);
       } else {
@@ -127,7 +126,6 @@ export default function SearchScreen() {
     executeSearch(sug, filter);
   };
 
-  // Convert entity lists to MediaSectionItems
   const artistItems: MediaSectionItem[] = artists.map((a) => ({
     id: a.id || a.browseId || '',
     title: a.name || (a as any).title,
@@ -163,158 +161,168 @@ export default function SearchScreen() {
   }));
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: theme.background }]}
+      edges={['top']}
+    >
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-      {/* Header & Sticky Search Bar */}
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Search</Text>
+        <View style={styles.header}>
+          <Text style={[styles.eyebrow, { color: theme.textSubdued }]}>CATALOG</Text>
+          <Text style={[styles.headerTitle, { color: theme.text }]}>Search</Text>
 
-        <View style={styles.searchBar}>
-          <Search size={20} color={Colors.textSecondary} />
-          <TextInput
-            style={styles.input}
-            value={query}
-            onChangeText={setQuery}
-            placeholder="What do you want to listen to?"
-            placeholderTextColor={Colors.textSecondary}
-            returnKeyType="search"
-            onSubmitEditing={() => executeSearch(query, filter)}
-          />
-          {query.length > 0 && (
-            <TouchableOpacity onPress={handleClear} style={styles.clearBtn}>
-              <X size={18} color={Colors.textSecondary} />
-            </TouchableOpacity>
+          <View
+            style={[
+              styles.searchBar,
+              { backgroundColor: theme.cardSurface, borderColor: theme.border },
+            ]}
+          >
+            <Search size={18} color={theme.textSecondary} />
+            <TextInput
+              style={[styles.input, { color: theme.text }]}
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Songs, artists, albums, or moods..."
+              placeholderTextColor={theme.textSubdued}
+              returnKeyType="search"
+              onSubmitEditing={() => executeSearch(query, filter)}
+            />
+            {query.length > 0 && (
+              <TouchableOpacity
+                onPress={handleClear}
+                style={[styles.clearBtn, { backgroundColor: theme.chipBg }]}
+              >
+                <X size={14} color={theme.text} />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {isSearching && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.filterScrollView}
+              contentContainerStyle={styles.filterPills}
+            >
+              {(['all', 'songs', 'artists', 'albums', 'playlists'] as SearchFilter[]).map((f) => {
+                const active = filter === f;
+                return (
+                  <TouchableOpacity
+                    key={f}
+                    style={[
+                      styles.pill,
+                      {
+                        backgroundColor: active ? theme.chipActiveBg : theme.chipBg,
+                        borderColor: active ? theme.chipActiveBg : theme.border,
+                      },
+                    ]}
+                    onPress={() => setFilter(f)}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.pillText,
+                        { color: active ? theme.chipActiveText : theme.textSecondary },
+                        active && { fontWeight: '700' },
+                      ]}
+                    >
+                      {f.charAt(0).toUpperCase() + f.slice(1)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
           )}
         </View>
 
-        {/* Filter Chips when searching */}
-        {isSearching && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.filterScrollView}
-            contentContainerStyle={styles.filterPills}
-          >
-            {(['all', 'songs', 'artists', 'albums', 'playlists'] as SearchFilter[]).map((f) => (
+        {suggestions.length > 0 && !isSearching && (
+          <View style={styles.suggestionsContainer}>
+            {suggestions.map((sug, idx) => (
               <TouchableOpacity
-                key={f}
-                style={[styles.pill, filter === f && styles.activePill]}
-                onPress={() => setFilter(f)}
+                key={`${sug}_${idx}`}
+                style={[styles.suggestionRow, { borderBottomColor: theme.divider }]}
+                onPress={() => handleSuggestionPress(sug)}
               >
-                <Text
-                  style={[
-                    styles.pillText,
-                    filter === f && styles.activePillText,
-                  ]}
-                >
-                  {f.charAt(0).toUpperCase() + f.slice(1)}
-                </Text>
+                <Search size={15} color={theme.textSubdued} />
+                <Text style={[styles.suggestionText, { color: theme.text }]}>{sug}</Text>
               </TouchableOpacity>
             ))}
-          </ScrollView>
+          </View>
         )}
-      </View>
 
-      {/* Suggestions Dropdown */}
-      {suggestions.length > 0 && !isSearching && (
-        <View style={styles.suggestionsContainer}>
-          {suggestions.map((sug, idx) => (
-            <TouchableOpacity
-              key={`${sug}_${idx}`}
-              style={styles.suggestionRow}
-              onPress={() => handleSuggestionPress(sug)}
-            >
-              <Search size={16} color={Colors.textSubdued} />
-              <Text style={styles.suggestionText}>{sug}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      )}
-
-      {/* Body Content */}
-      {loading ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={Colors.primary} />
-        </View>
-      ) : isSearching ? (
-        /* Results View */
-        <ScrollView
-          style={styles.resultsContainer}
-          contentContainerStyle={styles.resultsContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Songs Section */}
-          {songs.length > 0 && (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Songs</Text>
-              {songs.slice(0, 10).map((song, idx) => (
-                <TrackRow
-                  key={`${song.id}_${idx}`}
-                  track={song}
-                  index={idx}
-                  playlistContext={songs}
-                  onOptionsPress={setSelectedTrackForOptions}
-                />
-              ))}
-            </View>
-          )}
-
-          {/* Artists Section */}
-          {artistItems.length > 0 && (
-            <MediaSection
-              title="Artists"
-              items={artistItems}
-              cardSize={130}
-            />
-          )}
-
-          {/* Albums Section */}
-          {albumItems.length > 0 && (
-            <MediaSection title="Albums" items={albumItems} />
-          )}
-
-          {/* Playlists Section */}
-          {playlistItems.length > 0 && (
-            <MediaSection title="Playlists" items={playlistItems} />
-          )}
-
-          {songs.length === 0 &&
-            artists.length === 0 &&
-            albums.length === 0 &&
-            playlists.length === 0 && (
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyTitle}>No results found</Text>
-                <Text style={styles.emptySubtitle}>
-                  Please check your spelling or search for something else.
-                </Text>
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={theme.accent} />
+          </View>
+        ) : isSearching ? (
+          <ScrollView
+            style={styles.resultsContainer}
+            contentContainerStyle={styles.resultsContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {songs.length > 0 && (
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, { color: theme.textSubdued }]}>SONGS</Text>
+                {songs.slice(0, 12).map((song, idx) => (
+                  <TrackRow
+                    key={`${song.id}_${idx}`}
+                    track={song}
+                    index={idx}
+                    playlistContext={songs}
+                    onOptionsPress={setSelectedTrackForOptions}
+                  />
+                ))}
               </View>
             )}
-        </ScrollView>
-      ) : (
-        /* Idle Browse All Genres Grid */
-        <ScrollView
-          style={styles.browseContainer}
-          contentContainerStyle={{ paddingBottom: 130 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <GenreGrid
-            onSelectGenre={(g) => {
-              setQuery(g.query);
-              executeSearch(g.query, 'all');
-            }}
-          />
-        </ScrollView>
-      )}
 
-      {/* Track Options Sheet */}
-      <TrackOptionsSheet
-        track={selectedTrackForOptions}
-        visible={!!selectedTrackForOptions}
-        onClose={() => setSelectedTrackForOptions(null)}
-      />
+            {artistItems.length > 0 && (
+              <MediaSection title="Artists" items={artistItems} cardSize={126} />
+            )}
+
+            {albumItems.length > 0 && (
+              <MediaSection title="Albums" items={albumItems} />
+            )}
+
+            {playlistItems.length > 0 && (
+              <MediaSection title="Playlists" items={playlistItems} />
+            )}
+
+            {songs.length === 0 &&
+              artists.length === 0 &&
+              albums.length === 0 &&
+              playlists.length === 0 && (
+                <View style={styles.emptyContainer}>
+                  <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                    No results found
+                  </Text>
+                  <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
+                    Try another spelling or search by artist name.
+                  </Text>
+                </View>
+              )}
+          </ScrollView>
+        ) : (
+          <ScrollView
+            style={styles.browseContainer}
+            contentContainerStyle={{ paddingBottom: 170 }}
+            showsVerticalScrollIndicator={false}
+          >
+            <GenreGrid
+              onSelectGenre={(g) => {
+                setQuery(g.query);
+                executeSearch(g.query, 'all');
+              }}
+            />
+          </ScrollView>
+        )}
+
+        <TrackOptionsSheet
+          track={selectedTrackForOptions}
+          visible={!!selectedTrackForOptions}
+          onClose={() => setSelectedTrackForOptions(null)}
+        />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -323,36 +331,44 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
   },
   header: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 10,
+  },
+  eyebrow: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+    marginBottom: 4,
   },
   headerTitle: {
-    color: Colors.text,
-    fontSize: 26,
-    fontWeight: '800',
+    fontSize: 32,
+    fontWeight: '700',
+    letterSpacing: -1.1,
     marginBottom: 14,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    height: 44,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    height: 46,
   },
   input: {
     flex: 1,
-    marginLeft: 8,
-    color: '#000000',
+    marginLeft: 10,
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   clearBtn: {
-    padding: 4,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   filterScrollView: {
     marginTop: 12,
@@ -360,40 +376,31 @@ const styles = StyleSheet.create({
   filterPills: {
     flexDirection: 'row',
     paddingBottom: 4,
+    gap: 8,
   },
   pill: {
-    paddingVertical: 6,
+    height: 33,
     paddingHorizontal: 14,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    marginRight: 8,
-  },
-  activePill: {
-    backgroundColor: Colors.primary,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pillText: {
-    color: Colors.text,
     fontSize: 13,
-    fontWeight: '600',
-  },
-  activePillText: {
-    color: '#000000',
-    fontWeight: '700',
+    fontWeight: '500',
   },
   suggestionsContainer: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: Colors.background,
+    paddingHorizontal: 20,
+    paddingVertical: 6,
   },
   suggestionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.divider,
   },
   suggestionText: {
-    color: Colors.text,
     fontSize: 15,
     marginLeft: 14,
     fontWeight: '500',
@@ -402,7 +409,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   resultsContent: {
-    paddingBottom: 130,
+    paddingBottom: 170,
   },
   browseContainer: {
     flex: 1,
@@ -411,11 +418,11 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   sectionTitle: {
-    color: Colors.text,
-    fontSize: 20,
-    fontWeight: '800',
-    paddingHorizontal: 16,
-    marginBottom: 12,
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    paddingHorizontal: 22,
+    marginBottom: 10,
   },
   loadingContainer: {
     flex: 1,
@@ -423,19 +430,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   emptyContainer: {
-    paddingVertical: 60,
+    paddingVertical: 64,
     alignItems: 'center',
     paddingHorizontal: 32,
   },
   emptyTitle: {
-    color: Colors.text,
     fontSize: 18,
     fontWeight: '700',
     marginBottom: 6,
   },
   emptySubtitle: {
-    color: Colors.textSecondary,
     fontSize: 14,
     textAlign: 'center',
+    lineHeight: 20,
   },
 });

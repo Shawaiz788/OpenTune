@@ -1,16 +1,8 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  StyleSheet,
-  Image,
-} from 'react-native';
-import { Trash2, Music2, X } from 'lucide-react-native';
-import Colors from '../../constants/Colors';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
+import { Trash2, Music2, X, Radio } from 'lucide-react-native';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
-import { Track } from '../../types/music';
 
 export const QueueView: React.FC = () => {
   const {
@@ -25,31 +17,35 @@ export const QueueView: React.FC = () => {
   const upNextTracks = queue.slice(queueIndex + 1);
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Header Controls */}
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.headerRow}>
-        <Text style={styles.headerTitle}>Play Queue</Text>
+        <Text style={styles.headerTitle}>Up Next</Text>
         {upNextTracks.length > 0 && (
           <TouchableOpacity onPress={clearQueue} style={styles.clearButton}>
-            <Trash2 size={16} color={Colors.textSecondary} />
+            <Trash2 size={14} color="rgba(247, 248, 250, 0.72)" />
             <Text style={styles.clearText}>Clear</Text>
           </TouchableOpacity>
         )}
       </View>
 
-      {/* Now Playing */}
       {currentTrack && (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Now Playing</Text>
+          <Text style={styles.sectionTitle}>NOW PLAYING</Text>
           <View style={styles.nowPlayingRow}>
             {currentTrack.thumbnail ? (
               <Image
                 source={{ uri: currentTrack.thumbnail }}
                 style={styles.thumbnail}
+                contentFit="cover"
+                cachePolicy="memory-disk"
               />
             ) : (
               <View style={[styles.thumbnail, styles.placeholder]}>
-                <Music2 size={16} color={Colors.textSecondary} />
+                <Music2 size={16} color="rgba(247, 248, 250, 0.5)" />
               </View>
             )}
             <View style={styles.info}>
@@ -60,18 +56,20 @@ export const QueueView: React.FC = () => {
                 {currentTrack.artist}
               </Text>
             </View>
+            <View style={styles.playingPill}>
+              <Radio size={14} color="#FFFFFF" />
+            </View>
           </View>
         </View>
       )}
 
-      {/* Up Next List */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Next Up ({upNextTracks.length})</Text>
+        <Text style={styles.sectionTitle}>NEXT IN QUEUE · {upNextTracks.length}</Text>
 
         {upNextTracks.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyText}>
-              Queue is empty. Related songs will play automatically.
+              Related tracks will queue automatically when this song ends.
             </Text>
           </View>
         ) : (
@@ -82,16 +80,18 @@ export const QueueView: React.FC = () => {
                 <TouchableOpacity
                   style={styles.trackClickable}
                   onPress={() => playTrack(track, queue, actualIndex)}
-                  activeOpacity={0.7}
+                  activeOpacity={0.75}
                 >
                   {track.thumbnail ? (
                     <Image
                       source={{ uri: track.thumbnail }}
                       style={styles.thumbnail}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
                     />
                   ) : (
                     <View style={[styles.thumbnail, styles.placeholder]}>
-                      <Music2 size={16} color={Colors.textSecondary} />
+                      <Music2 size={16} color="rgba(247, 248, 250, 0.5)" />
                     </View>
                   )}
                   <View style={styles.info}>
@@ -109,7 +109,7 @@ export const QueueView: React.FC = () => {
                   style={styles.removeBtn}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
-                  <X size={18} color={Colors.textSubdued} />
+                  <X size={17} color="rgba(247, 248, 250, 0.45)" />
                 </TouchableOpacity>
               </View>
             );
@@ -127,54 +127,70 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 20,
-    paddingVertical: 16,
-    paddingBottom: 40,
+    paddingVertical: 14,
+    paddingBottom: 60,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 20,
+    marginBottom: 18,
   },
   headerTitle: {
-    color: Colors.text,
-    fontSize: 20,
-    fontWeight: '800',
+    color: '#F7F8FA',
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.5,
   },
   clearButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 6,
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   clearText: {
-    color: Colors.textSecondary,
-    fontSize: 13,
-    marginLeft: 6,
+    color: 'rgba(247, 248, 250, 0.72)',
+    fontSize: 12.5,
     fontWeight: '600',
   },
   section: {
-    marginBottom: 24,
+    marginBottom: 22,
   },
   sectionTitle: {
-    color: Colors.textSecondary,
-    fontSize: 14,
+    color: 'rgba(247, 248, 250, 0.45)',
+    fontSize: 10.5,
     fontWeight: '700',
-    marginBottom: 12,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    marginBottom: 10,
+    letterSpacing: 1.2,
   },
   nowPlayingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    borderRadius: 16,
     padding: 10,
+  },
+  playingPill: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   trackRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 8,
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
+    borderRadius: 12,
   },
   trackClickable: {
     flexDirection: 'row',
@@ -182,10 +198,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   thumbnail: {
-    width: 44,
-    height: 44,
-    borderRadius: 4,
-    backgroundColor: Colors.cardHover,
+    width: 46,
+    height: 46,
+    borderRadius: 10,
+    backgroundColor: '#1E1E24',
   },
   placeholder: {
     alignItems: 'center',
@@ -197,28 +213,34 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   title: {
-    color: Colors.text,
-    fontSize: 14,
+    color: '#F7F8FA',
+    fontSize: 14.5,
     fontWeight: '600',
-    marginBottom: 3,
+    letterSpacing: -0.15,
+    marginBottom: 2,
   },
   activeText: {
-    color: Colors.primary,
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   artist: {
-    color: Colors.textSecondary,
-    fontSize: 12,
+    color: 'rgba(247, 248, 250, 0.62)',
+    fontSize: 12.5,
   },
   removeBtn: {
     padding: 8,
   },
   emptyContainer: {
-    paddingVertical: 20,
+    paddingVertical: 26,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     alignItems: 'center',
   },
   emptyText: {
-    color: Colors.textSubdued,
-    fontSize: 14,
+    color: 'rgba(247, 248, 250, 0.6)',
+    fontSize: 13.5,
     textAlign: 'center',
+    lineHeight: 20,
   },
 });
